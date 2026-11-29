@@ -5,7 +5,7 @@ import (
 	"log"
 	"net"
 	"slices"
-	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -14,8 +14,7 @@ type Discover struct {
 	port  string
 	self  string
 	every time.Duration
-	mu    sync.RWMutex
-	peers []string
+	peers atomic.Pointer[[]string]
 }
 
 func NewDiscover(name, port, self string, every time.Duration) *Discover {
@@ -23,9 +22,11 @@ func NewDiscover(name, port, self string, every time.Duration) *Discover {
 }
 
 func (d *Discover) Peers() []string {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	return slices.Clone(d.peers)
+	p := d.peers.Load()
+	if p == nil {
+		return nil
+	}
+	return slices.Clone(*p)
 }
 
 func (d *Discover) Run(ctx context.Context) {
@@ -57,8 +58,6 @@ func (d *Discover) refresh(ctx context.Context) error {
 		}
 	}
 	slices.Sort(peers)
-	d.mu.Lock()
-	d.peers = peers
-	d.mu.Unlock()
+	d.peers.Store(&peers)
 	return nil
 }
