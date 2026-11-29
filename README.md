@@ -31,7 +31,7 @@
 
 Running Kubernetes in production means picking a network layer and storage and databases and secrets and observability and failover. Then you wire them together and lock every one of them down.
 
-Bedrock does all of that for you.
+Bedrock simplifies managing complex infrastructure services.
 
 It sits on top of the whole of Kubernetes and turns a set of machines into a hardened production platform with one command. You run your workloads and Bedrock runs everything underneath them.
 
