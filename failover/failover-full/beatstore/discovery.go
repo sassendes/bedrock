@@ -28,6 +28,21 @@ func (d *Discover) Peers() []string {
 	return slices.Clone(d.peers)
 }
 
+func (d *Discover) Run(ctx context.Context) {
+	t := time.NewTicker(d.every)
+	defer t.Stop()
+	for {
+		if err := d.refresh(ctx); err != nil {
+			log.Println("discover refresh failed:", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
 func (d *Discover) refresh(ctx context.Context) error {
 	lctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -37,35 +52,13 @@ func (d *Discover) refresh(ctx context.Context) error {
 	}
 	peers := make([]string, 0, len(ips))
 	for _, ip := range ips {
-		if ip == d.self {
-			continue
+		if ip != d.self {
+			peers = append(peers, net.JoinHostPort(ip, d.port))
 		}
-		peers = append(peers, net.JoinHostPort(ip, d.port))
 	}
 	slices.Sort(peers)
 	d.mu.Lock()
 	d.peers = peers
 	d.mu.Unlock()
 	return nil
-}
-
-func (d *Discover) Start(ctx context.Context) error {
-	err := d.refresh(ctx)
-	go d.run(ctx)
-	return err
-}
-
-func (d *Discover) run(ctx context.Context) {
-	t := time.NewTicker(d.every)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if err := d.refresh(ctx); err != nil {
-				log.Println("discover refresh failed:", err)
-			}
-		}
-	}
 }
