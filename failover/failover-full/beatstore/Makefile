@@ -1,4 +1,4 @@
-VERSION ?= 1.0
+VERSION ?= 1.1
 IMAGE ?= ghcr.io/sassendes/bedrock-beatstore:$(VERSION)
 
 .PHONY: build vet test image print-image

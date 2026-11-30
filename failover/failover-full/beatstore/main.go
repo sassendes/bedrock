@@ -50,6 +50,7 @@ func run() error {
 	}
 	boardPort := envOr("BOARD_PORT", "8443")
 	componentPort := envOr("COMPONENT_PORT", "8444")
+	healthPort := envOr("HEALTH_PORT", "9090")
 
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {
@@ -84,6 +85,16 @@ func run() error {
 	boardMux := http.NewServeMux()
 	boardMux.Handle("/boards", server.FromBoards(st, keys, rep.Forward))
 
+	healthMux := http.NewServeMux()
+	healthMux.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	health := &http.Server{
+		Addr:              net.JoinHostPort("", healthPort),
+		Handler:           healthMux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
 	servers := []*http.Server{
 		newServer(net.JoinHostPort("", componentPort), componentMux, cert, componentPool),
 		newServer(net.JoinHostPort("", boardPort), boardMux, cert, boardPool),
@@ -97,7 +108,12 @@ func run() error {
 	go func() { defer wg.Done(); disc.Run(ctx) }()
 	go func() { defer wg.Done(); rep.Run(ctx) }()
 
-	failed := make(chan error, len(servers))
+	failed := make(chan error, len(servers)+1)
+	go func() {
+		if err := health.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			failed <- err
+		}
+	}()
 	for _, srv := range servers {
 		go func(srv *http.Server) {
 			if err := srv.ListenAndServeTLS("", ""); !errors.Is(err, http.ErrServerClosed) {
@@ -115,7 +131,7 @@ func run() error {
 
 	sctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	for _, srv := range servers {
+	for _, srv := range append(servers, health) {
 		if err := srv.Shutdown(sctx); err != nil {
 			log.Println("shutdown failed:", err)
 		}
