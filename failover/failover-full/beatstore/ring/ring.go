@@ -1,4 +1,4 @@
-package main
+package ring
 
 import (
 	"crypto/ed25519"

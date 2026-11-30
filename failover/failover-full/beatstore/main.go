@@ -15,6 +15,12 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/discovery"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/replication"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/server"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
 )
 
 func main() {
@@ -57,26 +63,26 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ring, err := NewRing(ringPath)
+	keys, err := ring.NewRing(ringPath)
 	if err != nil {
 		return err
 	}
 
-	store := NewStore()
-	disc := NewDiscover(name, boardPort, self, 10*time.Second)
+	st := store.NewStore()
+	disc := discovery.NewDiscover(name, boardPort, self, 10*time.Second)
 	client := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{
 		MinVersion:   tls.VersionTLS13,
 		Certificates: []tls.Certificate{cert},
 		RootCAs:      boardPool,
 		ServerName:   name,
 	}}}
-	rep := NewReplicator(disc, store, client)
+	rep := replication.NewReplicator(disc, st, client)
 
 	componentMux := http.NewServeMux()
-	componentMux.Handle("/beats", FromWriters(store, ring, rep.Forward))
-	componentMux.Handle("/history", GiveBeats(store))
+	componentMux.Handle("/beats", server.FromWriters(st, keys, rep.Forward))
+	componentMux.Handle("/history", server.GiveBeats(st))
 	boardMux := http.NewServeMux()
-	boardMux.Handle("/boards", FromBoards(store, ring, rep.Forward))
+	boardMux.Handle("/boards", server.FromBoards(st, keys, rep.Forward))
 
 	servers := []*http.Server{
 		newServer(net.JoinHostPort("", componentPort), componentMux, cert, componentPool),

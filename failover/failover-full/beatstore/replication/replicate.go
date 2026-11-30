@@ -1,4 +1,4 @@
-package main
+package replication
 
 import (
 	"bytes"
@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
 )
 
 const (
@@ -16,20 +18,28 @@ const (
 	sendTimeout = 5 * time.Second
 )
 
+type PeerSource interface {
+	Peers() []string
+}
+
+type BeatSource interface {
+	All() []beat.Beat
+}
+
 type Replicator struct {
-	disc   *Discover
-	store  *Store
+	disc   PeerSource
+	store  BeatSource
 	client *http.Client
 	scheme string
 }
 
-func NewReplicator(d *Discover, s *Store, c *http.Client) *Replicator {
+func NewReplicator(d PeerSource, s BeatSource, c *http.Client) *Replicator {
 	return &Replicator{disc: d, store: s, client: c, scheme: "https"}
 }
 
 // a new beat goes out right away
-func (r *Replicator) Forward(b Beat) {
-	go r.push(context.Background(), []Beat{b})
+func (r *Replicator) Forward(b beat.Beat) {
+	go r.push(context.Background(), []beat.Beat{b})
 }
 
 // every 10s every beat goes out
@@ -46,7 +56,7 @@ func (r *Replicator) Run(ctx context.Context) {
 	}
 }
 
-func (r *Replicator) push(ctx context.Context, beats []Beat) {
+func (r *Replicator) push(ctx context.Context, beats []beat.Beat) {
 	peers := r.disc.Peers()
 	if len(beats) == 0 || len(peers) == 0 {
 		return

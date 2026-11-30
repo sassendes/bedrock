@@ -1,4 +1,4 @@
-package main
+package ring
 
 import (
 	"crypto/ed25519"
@@ -8,6 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 )
+
+func newKey(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+	t.Helper()
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub, priv
+}
 
 func writeRing(t *testing.T, path string, m map[string]string) {
 	t.Helper()

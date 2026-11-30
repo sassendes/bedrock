@@ -1,4 +1,4 @@
-package main
+package beat
 
 import (
 	"crypto/ed25519"

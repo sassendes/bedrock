@@ -1,16 +1,18 @@
-package main
+package store
 
 import (
 	"cmp"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
 )
 
 const keep = 60
 
 type Entry struct {
-	Beat Beat
+	Beat beat.Beat
 	At   time.Time
 }
 
@@ -23,7 +25,7 @@ func NewStore() *Store {
 	return &Store{beats: make(map[string][]Entry)}
 }
 
-func (s *Store) Put(b Beat) bool {
+func (s *Store) Put(b beat.Beat) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	hist := s.beats[b.Writer]
@@ -52,10 +54,10 @@ func (s *Store) History(writer string) []Entry {
 	return slices.Clone(s.beats[writer])
 }
 
-func (s *Store) All() []Beat {
+func (s *Store) All() []beat.Beat {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	var out []Beat
+	var out []beat.Beat
 	for _, hist := range s.beats {
 		for _, e := range hist {
 			out = append(out, e.Beat)

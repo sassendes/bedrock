@@ -1,26 +1,28 @@
-package main
+package store
 
 import (
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
 )
 
-func beat(writer string, seq int64) Beat {
-	return Beat{Writer: writer, Seq: seq}
+func newBeat(writer string, seq int64) beat.Beat {
+	return beat.Beat{Writer: writer, Seq: seq}
 }
 
 func TestPutNewBeat(t *testing.T) {
 	s := NewStore()
-	if !s.Put(beat("a", 1)) {
+	if !s.Put(newBeat("a", 1)) {
 		t.Fatal("first beat should be new")
 	}
 }
 
 func TestPutDuplicateSeq(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
-	if s.Put(beat("a", 1)) {
+	s.Put(newBeat("a", 1))
+	if s.Put(newBeat("a", 1)) {
 		t.Fatal("same seq should not be new")
 	}
 	if len(s.History("a")) != 1 {
@@ -30,9 +32,9 @@ func TestPutDuplicateSeq(t *testing.T) {
 
 func TestOutOfOrderIsKeptAndSorted(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
-	s.Put(beat("a", 3))
-	if !s.Put(beat("a", 2)) {
+	s.Put(newBeat("a", 1))
+	s.Put(newBeat("a", 3))
+	if !s.Put(newBeat("a", 2)) {
 		t.Fatal("late seq 2 should be new")
 	}
 	h := s.History("a")
@@ -46,7 +48,7 @@ func TestOutOfOrderIsKeptAndSorted(t *testing.T) {
 func TestWindowDropsOldest(t *testing.T) {
 	s := NewStore()
 	for i := int64(1); i <= keep+1; i++ {
-		s.Put(beat("a", i))
+		s.Put(newBeat("a", i))
 	}
 	h := s.History("a")
 	if len(h) != keep {
@@ -60,26 +62,26 @@ func TestWindowDropsOldest(t *testing.T) {
 func TestOlderThanFullWindowIsRejected(t *testing.T) {
 	s := NewStore()
 	for i := int64(10); i < 10+keep; i++ {
-		s.Put(beat("a", i))
+		s.Put(newBeat("a", i))
 	}
-	if s.Put(beat("a", 5)) {
+	if s.Put(newBeat("a", 5)) {
 		t.Fatal("beat older than the whole window should be dropped")
 	}
 }
 
 func TestWritersAreSeparate(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
-	if !s.Put(beat("b", 1)) {
+	s.Put(newBeat("a", 1))
+	if !s.Put(newBeat("b", 1)) {
 		t.Fatal("same seq from another writer should be new")
 	}
 }
 
 func TestAllReturnsEveryBeat(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
-	s.Put(beat("a", 2))
-	s.Put(beat("b", 1))
+	s.Put(newBeat("a", 1))
+	s.Put(newBeat("a", 2))
+	s.Put(newBeat("b", 1))
 	if got := len(s.All()); got != 3 {
 		t.Fatalf("got %d beats want 3", got)
 	}
@@ -87,7 +89,7 @@ func TestAllReturnsEveryBeat(t *testing.T) {
 
 func TestEntryHasArrivalTime(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
+	s.Put(newBeat("a", 1))
 	if s.History("a")[0].At.IsZero() {
 		t.Fatal("arrival time was not set")
 	}
@@ -95,7 +97,7 @@ func TestEntryHasArrivalTime(t *testing.T) {
 
 func TestHistoryReturnsACopy(t *testing.T) {
 	s := NewStore()
-	s.Put(beat("a", 1))
+	s.Put(newBeat("a", 1))
 	h := s.History("a")
 	h[0].Beat.Seq = 99
 	if s.History("a")[0].Beat.Seq != 1 {
@@ -111,7 +113,7 @@ func TestConcurrentSameSeqOnlyOneWins(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if s.Put(beat("a", 1)) {
+			if s.Put(newBeat("a", 1)) {
 				wins.Add(1)
 			}
 		}()

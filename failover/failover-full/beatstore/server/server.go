@@ -1,10 +1,14 @@
-package main
+package server
 
 import (
 	"encoding/json"
 	"io"
 	"log"
 	"net/http"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
 )
 
 const (
@@ -14,15 +18,15 @@ const (
 
 // part 1: receiving beats
 
-func FromWriters(s *Store, r *Ring, forward func(Beat)) http.HandlerFunc {
+func FromWriters(s *store.Store, r *ring.Ring, forward func(beat.Beat)) http.HandlerFunc {
 	return receive(s, r, forward, writerCap)
 }
 
-func FromBoards(s *Store, r *Ring, forward func(Beat)) http.HandlerFunc {
+func FromBoards(s *store.Store, r *ring.Ring, forward func(beat.Beat)) http.HandlerFunc {
 	return receive(s, r, forward, boardCap)
 }
 
-func receive(s *Store, r *Ring, forward func(Beat), limit int64) http.HandlerFunc {
+func receive(s *store.Store, r *ring.Ring, forward func(beat.Beat), limit int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
 			http.NotFound(w, req)
@@ -31,7 +35,7 @@ func receive(s *Store, r *Ring, forward func(Beat), limit int64) http.HandlerFun
 		req.Body = http.MaxBytesReader(w, req.Body, limit)
 		dec := json.NewDecoder(req.Body)
 		dec.DisallowUnknownFields()
-		var beats []Beat
+		var beats []beat.Beat
 		if err := dec.Decode(&beats); err != nil {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
@@ -60,7 +64,7 @@ func receive(s *Store, r *Ring, forward func(Beat), limit int64) http.HandlerFun
 
 // part 2: giving beats
 
-func GiveBeats(s *Store) http.HandlerFunc {
+func GiveBeats(s *store.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		writer := req.URL.Query().Get("writer")
 		if req.Method != http.MethodGet || writer == "" {

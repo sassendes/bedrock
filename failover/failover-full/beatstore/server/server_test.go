@@ -1,4 +1,4 @@
-package main
+package server
 
 import (
 	"bytes"
@@ -12,16 +12,20 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
 )
 
-func srvSetup(t *testing.T) (*Store, *Ring, ed25519.PrivateKey) {
+func srvSetup(t *testing.T) (*store.Store, *ring.Ring, ed25519.PrivateKey) {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ring := map[string]string{"a": base64.StdEncoding.EncodeToString(pub)}
-	raw, err := json.Marshal(ring)
+	keys := map[string]string{"a": base64.StdEncoding.EncodeToString(pub)}
+	raw, err := json.Marshal(keys)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,16 +33,16 @@ func srvSetup(t *testing.T) (*Store, *Ring, ed25519.PrivateKey) {
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	r, err := NewRing(path)
+	r, err := ring.NewRing(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewStore(), r, priv
+	return store.NewStore(), r, priv
 }
 
-func srvBeat(t *testing.T, priv ed25519.PrivateKey, writer string, seq int64, data string) Beat {
+func srvBeat(t *testing.T, priv ed25519.PrivateKey, writer string, seq int64, data string) beat.Beat {
 	t.Helper()
-	b := Beat{Writer: writer, Seq: seq, Data: json.RawMessage(data)}
+	b := beat.Beat{Writer: writer, Seq: seq, Data: json.RawMessage(data)}
 	if err := b.Sign(priv); err != nil {
 		t.Fatal(err)
 	}
@@ -53,15 +57,15 @@ func srvPost(h http.Handler, body any) *httptest.ResponseRecorder {
 	return rec
 }
 
-func srvCounter() (func(Beat), *int) {
+func srvCounter() (func(beat.Beat), *int) {
 	n := 0
-	return func(Beat) { n++ }, &n
+	return func(beat.Beat) { n++ }, &n
 }
 
 func TestFromWritersAcceptsSignedBeat(t *testing.T) {
 	s, r, priv := srvSetup(t)
 	fwd, n := srvCounter()
-	rec := srvPost(FromWriters(s, r, fwd), []Beat{srvBeat(t, priv, "a", 1, `{"x":1}`)})
+	rec := srvPost(FromWriters(s, r, fwd), []beat.Beat{srvBeat(t, priv, "a", 1, `{"x":1}`)})
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("code %d", rec.Code)
 	}
@@ -76,7 +80,7 @@ func TestFromWritersAcceptsSignedBeat(t *testing.T) {
 func TestFromBoardsAcceptsSignedBeat(t *testing.T) {
 	s, r, priv := srvSetup(t)
 	fwd, n := srvCounter()
-	rec := srvPost(FromBoards(s, r, fwd), []Beat{srvBeat(t, priv, "a", 1, `{"x":1}`)})
+	rec := srvPost(FromBoards(s, r, fwd), []beat.Beat{srvBeat(t, priv, "a", 1, `{"x":1}`)})
 	if rec.Code != http.StatusNoContent || len(s.History("a")) != 1 || *n != 1 {
 		t.Fatalf("code %d stored %d forwarded %d", rec.Code, len(s.History("a")), *n)
 	}
@@ -87,7 +91,7 @@ func TestBadSignatureIsDropped(t *testing.T) {
 	fwd, n := srvCounter()
 	b := srvBeat(t, priv, "a", 1, `{"x":1}`)
 	b.Seq = 2
-	rec := srvPost(FromWriters(s, r, fwd), []Beat{b})
+	rec := srvPost(FromWriters(s, r, fwd), []beat.Beat{b})
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("code %d", rec.Code)
 	}
@@ -99,7 +103,7 @@ func TestBadSignatureIsDropped(t *testing.T) {
 func TestUnknownWriterIsDropped(t *testing.T) {
 	s, r, priv := srvSetup(t)
 	fwd, n := srvCounter()
-	srvPost(FromWriters(s, r, fwd), []Beat{srvBeat(t, priv, "ghost", 1, `{"x":1}`)})
+	srvPost(FromWriters(s, r, fwd), []beat.Beat{srvBeat(t, priv, "ghost", 1, `{"x":1}`)})
 	if len(s.History("ghost")) != 0 || *n != 0 {
 		t.Fatal("unknown writer got in")
 	}
@@ -111,7 +115,7 @@ func TestMixedBatchKeepsOnlyTheGoodOnes(t *testing.T) {
 	good := srvBeat(t, priv, "a", 1, `{"x":1}`)
 	bad := srvBeat(t, priv, "a", 2, `{"x":1}`)
 	bad.Seq = 3
-	srvPost(FromBoards(s, r, fwd), []Beat{good, bad})
+	srvPost(FromBoards(s, r, fwd), []beat.Beat{good, bad})
 	h := s.History("a")
 	if len(h) != 1 || h[0].Beat.Seq != 1 || *n != 1 {
 		t.Fatalf("stored %d forwarded %d", len(h), *n)
@@ -123,8 +127,8 @@ func TestDuplicateIsNotForwardedTwice(t *testing.T) {
 	fwd, n := srvCounter()
 	h := FromBoards(s, r, fwd)
 	b := srvBeat(t, priv, "a", 1, `{"x":1}`)
-	srvPost(h, []Beat{b})
-	srvPost(h, []Beat{b})
+	srvPost(h, []beat.Beat{b})
+	srvPost(h, []beat.Beat{b})
 	if *n != 1 {
 		t.Fatalf("forwarded %d want 1", *n)
 	}
@@ -168,7 +172,7 @@ func TestWriterCapIsSmallerThanBoardCap(t *testing.T) {
 	s, r, priv := srvSetup(t)
 	fwd, _ := srvCounter()
 	big := `"` + strings.Repeat("a", writerCap+1024) + `"`
-	beats := []Beat{srvBeat(t, priv, "a", 1, big)}
+	beats := []beat.Beat{srvBeat(t, priv, "a", 1, big)}
 
 	rec := srvPost(FromWriters(s, r, fwd), beats)
 	if rec.Code != http.StatusBadRequest {
@@ -194,7 +198,7 @@ func TestGiveBeatsReturnsHistory(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("code %d", rec.Code)
 	}
-	var got []Entry
+	var got []store.Entry
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
