@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 )
@@ -32,6 +33,10 @@ func receive(s *Store, r *Ring, forward func(Beat), limit int64) http.HandlerFun
 		dec.DisallowUnknownFields()
 		var beats []Beat
 		if err := dec.Decode(&beats); err != nil {
+			http.Error(w, "bad request", http.StatusBadRequest)
+			return
+		}
+		if _, err := dec.Token(); err != io.EOF {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
