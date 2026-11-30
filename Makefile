@@ -1,8 +1,6 @@
 INVENTORY ?= tenant-workload/bootstrap/hosts.ini
 
-FAILOVER_IMAGE ?= ghcr.io/sassendes/bedrock-failover:0.4
-
-.PHONY: teardown deploy redeploy check check-allowlist failover-image print-failover-image rotate-proof-key rotate-exchange-cert rotate-grafana-password add-replica
+.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-exchange-cert rotate-grafana-password add-replica
 teardown:
 	ansible-playbook -i $(INVENTORY) tenant-workload/bootstrap/bedrock-teardown.yml
 
@@ -14,10 +12,6 @@ check: check-allowlist
 check-allowlist:
 	@f=tenant-workload/kyverno/admission/registry-allowlist.yaml; n=$$(grep -c "p.matches(r'" $$f); u=$$(grep -o "p.matches(r'[^']*')" $$f | sort -u | wc -l); \
 	if [ "$$n" -lt 3 ] || [ "$$u" -ne 1 ]; then echo "the registry allowlists in $$f drifted: $$n patterns, $$u different"; exit 1; fi
-failover-image:
-	$(MAKE) -C failover/failover-basic image IMAGE=$(FAILOVER_IMAGE)
-print-failover-image:
-	@echo $(FAILOVER_IMAGE)
 rotate-proof-key:
 	ansible-playbook tenant-workload/bootstrap/rotate-proof-key.yml
 rotate-exchange-cert:

@@ -1,6 +1,7 @@
-IMAGE ?= ghcr.io/sassendes/bedrock-failover:0.4
+VERSION ?= 0.4
+IMAGE ?= ghcr.io/sassendes/bedrock-failover:$(VERSION)
 
-.PHONY: build vet test image
+.PHONY: build vet test image print-image
 build:
 	go build ./...
 vet:
@@ -9,3 +10,5 @@ test:
 	go test ./...
 image:
 	docker build -t $(IMAGE) .
+print-image:
+	@echo $(IMAGE)

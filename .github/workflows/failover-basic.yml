@@ -1,17 +1,19 @@
-name: failover image
+name: failover-basic
 
 on:
   push:
     branches: [main]
+    tags:
+      - failover-basic/v*
     paths:
       - failover/failover-basic/**
       - Makefile
-      - .github/workflows/failover-image.yml
+      - .github/workflows/failover-basic.yml
       - tenant-workload/kyverno/admission/registry-allowlist.yaml
   pull_request:
     paths:
       - failover/failover-basic/**
-      - .github/workflows/failover-image.yml
+      - .github/workflows/failover-basic.yml
       - tenant-workload/kyverno/admission/registry-allowlist.yaml
   workflow_dispatch:
 
@@ -52,24 +54,30 @@ jobs:
 
   image:
     needs: test
-    if: github.event_name != 'pull_request'
+    if: startsWith(github.ref, 'refs/tags/failover-basic/v')
     runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-      - name: build and push a tag that does not exist yet
+      - name: build and push the version named by the tag
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          image=$(make -s print-failover-image)
+          dir=failover/failover-basic
+          image="ghcr.io/sassendes/bedrock-failover:${TAG#failover-basic/v}"
+          if [ "$(make -s -C "$dir" print-image)" != "$image" ]; then
+            echo "the tag $TAG and VERSION in $dir/Makefile disagree: set VERSION to ${TAG#failover-basic/v}"
+            exit 1
+          fi
           echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           if docker manifest inspect "$image" >/dev/null 2>&1; then
-            echo "$image is already published. A tag is never rebuilt: bump FAILOVER_IMAGE in the Makefile to publish a change."
+            echo "$image is already published. A tag is never rebuilt: bump VERSION in the Makefile and tag again."
             exit 0
           fi
-          docker build -t "$image" failover/failover-basic
+          docker build -t "$image" "$dir"
           docker push "$image"

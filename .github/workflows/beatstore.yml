@@ -1,0 +1,62 @@
+name: beatstore
+
+on:
+  push:
+    branches: [main]
+    tags:
+      - beatstore/v*
+    paths:
+      - failover/failover-full/beatstore/**
+      - .github/workflows/beatstore.yml
+  pull_request:
+    paths:
+      - failover/failover-full/beatstore/**
+      - .github/workflows/beatstore.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
+        with:
+          go-version-file: failover/failover-full/beatstore/go.mod
+          cache: false
+      - name: vet
+        run: make -C failover/failover-full/beatstore vet
+      - name: test
+        run: make -C failover/failover-full/beatstore test
+
+  image:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/beatstore/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: build and push the version named by the tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          dir=failover/failover-full/beatstore
+          image="ghcr.io/sassendes/bedrock-beatstore:${TAG#beatstore/v}"
+          if [ "$(make -s -C "$dir" print-image)" != "$image" ]; then
+            echo "the tag $TAG and VERSION in $dir/Makefile disagree: set VERSION to ${TAG#beatstore/v}"
+            exit 1
+          fi
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "$image is already published. A tag is never rebuilt: bump VERSION in the Makefile and tag again."
+            exit 0
+          fi
+          docker build -t "$image" "$dir"
+          docker push "$image"
