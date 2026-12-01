@@ -1,0 +1,111 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: bedrock-beatstore
+  namespace: bedrock-failover
+  labels:
+    app.kubernetes.io/name: bedrock-beatstore
+    app.kubernetes.io/part-of: bedrock-failover
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bedrock-beatstore
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bedrock-beatstore
+        app.kubernetes.io/part-of: bedrock-failover
+    spec:
+      priorityClassName: bedrock-data
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+        - key: CriticalAddonsOnly
+          operator: Exists
+      containers:
+        - name: beatstore
+          image: ghcr.io/sassendes/bedrock-beatstore:1.1@sha256:7cea7207140534706d81fa7a1c9c2373ee3368ff5b3305ba23475bafef6abf96
+          env:
+            - name: SERVICE_NAME
+              value: bedrock-beatstore.bedrock-failover.svc
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: RING_PATH
+              value: /etc/bedrock/beatstore/ring.json
+            - name: CERT_FILE
+              value: /etc/bedrock/beatstore/tls.crt
+            - name: KEY_FILE
+              value: /etc/bedrock/beatstore/tls.key
+            - name: BOARD_CA_FILE
+              value: /etc/bedrock/beatstore/board-ca.crt
+            - name: COMPONENT_CA_FILE
+              value: /etc/bedrock/beatstore/component-ca.crt
+            - name: BOARD_PORT
+              value: "8443"
+            - name: COMPONENT_PORT
+              value: "8444"
+            - name: HEALTH_PORT
+              value: "9090"
+          ports:
+            - name: board
+              containerPort: 8443
+            - name: component
+              containerPort: 8444
+            - name: health
+              containerPort: 9090
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: health
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: beatstore
+              mountPath: /etc/bedrock/beatstore
+              readOnly: true
+      volumes:
+        - name: beatstore
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-beatstore
