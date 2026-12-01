@@ -109,3 +109,24 @@ spec:
             readOnly: true
             volumeAttributes:
               secretProviderClass: bedrock-beatstore
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: bedrock-beatstore
+  namespace: bedrock-failover
+  labels:
+    app.kubernetes.io/name: bedrock-beatstore
+    app.kubernetes.io/part-of: bedrock-failover
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: bedrock-beatstore
+  ports:
+    - name: board
+      port: 8443
+      targetPort: board
+    - name: component
+      port: 8444
+      targetPort: component
