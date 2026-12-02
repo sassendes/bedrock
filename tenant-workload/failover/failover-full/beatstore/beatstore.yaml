@@ -1,3 +1,10 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bedrock-beatstore
+  namespace: bedrock-failover
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -20,6 +27,7 @@ spec:
         app.kubernetes.io/name: bedrock-beatstore
         app.kubernetes.io/part-of: bedrock-failover
     spec:
+      serviceAccountName: bedrock-beatstore
       priorityClassName: bedrock-data
       automountServiceAccountToken: false
       enableServiceLinks: false

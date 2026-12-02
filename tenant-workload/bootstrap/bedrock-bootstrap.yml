@@ -787,6 +787,7 @@
           role bedrock-app application 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
           role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
           role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-beatstore bedrock-failover 'path "apps/data/failover/beatstore" {\n  capabilities = ["read"]\n}\n'
           role influxdb observability 'path "apps/data/influxdb/admin" {\n  capabilities = ["read"]\n}\n'
           bao secrets list -format=json | grep -q '"database/"' || bao secrets enable database
           missing() { ! bao kv get -mount=apps "$1" >/dev/null 2>&1; }

@@ -384,8 +384,8 @@ spec:
     - name: containers
       expression: "object.spec.containers + object.spec.?initContainers.orValue([])"
   validations:
-    - expression: "variables.containers.all(c, c.image.matches('^ghcr[.]io/sassendes/bedrock-failover:[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$'))"
-      message: a failover pod runs only the bedrock-failover image, pinned by digest
+    - expression: "variables.containers.all(c, c.image.matches('^ghcr[.]io/sassendes/bedrock-(failover|beatstore):[A-Za-z0-9._-]+@sha256:[0-9a-f]{64}$'))"
+      message: a failover pod runs only the bedrock-failover or bedrock-beatstore image, pinned by digest
     - expression: "variables.containers.all(c, 'memory' in c.?resources.?limits.orValue({}) && 'cpu' in c.?resources.?limits.orValue({}))"
       message: cpu and memory limits are required on every container and init container
 ---
