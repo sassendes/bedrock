@@ -943,15 +943,6 @@
         - cluster-3
         - observability
 
-    - name: Remove the old garage and NATS Secrets, both read their secrets from OpenBao now
-      ansible.builtin.command: kubectl -n {{ item.ns }} delete secret {{ item.name }} --ignore-not-found
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      loop:
-        - { ns: garage, name: garage-secrets }
-        - { ns: nats, name: nats-auth }
-      changed_when: false
-
     - name: Every database cluster gets its certificates from OpenBao before it starts
       ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
       vars:
@@ -1341,12 +1332,6 @@
         state: present
         src: "{{ repo_root }}/observability/grafana/grafana.yaml"
 
-    - name: Remove the old grafana-admin Secret, Grafana reads its password from OpenBao now
-      ansible.builtin.command: kubectl -n observability delete secret grafana-admin --ignore-not-found
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      changed_when: false
-
     - name: Apply OpenCost
       ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/opencost/
       environment:
@@ -1410,17 +1395,6 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: The observer password comes from OpenBao now, so the old copies go
-      when: failover_enabled | bool
-      ansible.builtin.shell: |
-        set -eu
-        kubectl delete generatingpolicy bedrock-failover-password-sync --ignore-not-found
-        kubectl -n bedrock-failover delete secret bedrock-observer --ignore-not-found
-        kubectl -n cluster-1 delete secret bedrock-observer --ignore-not-found
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      changed_when: false
-
     - name: Proof keys for the verifier
       when: failover_enabled | bool
       ansible.builtin.shell: |
@@ -1429,35 +1403,6 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
       no_log: true
-
-    - name: Certificates come from OpenBao now, so the Kyverno copies and the controller made exchange certificate go
-      ansible.builtin.shell: |
-        set -eu
-        for p in bedrock-replica-ca-sync bedrock-replica-secret-sync bedrock-failover-ca-sync bedrock-openbao-ca-sync $(kubectl get generatingpolicy -o name 2>/dev/null | sed -n 's|.*/\(bedrock-peer-.*\)|\1|p'); do
-          kubectl delete generatingpolicy "$p" --ignore-not-found
-        done
-        kubectl delete validatingadmissionpolicybinding bedrock-openbao-db-ca-writers --ignore-not-found
-        kubectl delete validatingadmissionpolicy bedrock-openbao-db-ca-writers --ignore-not-found
-        for r in kyverno:background-controller:bedrock-secrets kyverno:admission-controller:bedrock-secrets kyverno:background-controller:bedrock-db-cas kyverno:admission-controller:bedrock-db-cas kyverno:background-controller:openbao-db-ca-secrets kyverno:admission-controller:openbao-db-ca-secrets kyverno:background-controller:openbao-db-cas kyverno:admission-controller:openbao-db-cas; do
-          kubectl delete clusterrole "$r" --ignore-not-found
-        done
-        for ns in bedrock-failover openbao; do
-          kubectl -n "$ns" delete rolebinding kyverno-background-controller-db-cas --ignore-not-found
-          kubectl -n "$ns" delete role kyverno-background-controller-db-cas --ignore-not-found
-          kubectl -n "$ns" delete configmap -l bedrockctl.com/db-ca=true --ignore-not-found
-        done
-        kubectl -n openbao delete rolebinding openbao-db-ca --ignore-not-found
-        kubectl -n openbao delete role openbao-db-ca --ignore-not-found
-        for ns in $(kubectl get ns -l bedrockctl.com/database=true -o jsonpath='{.items[*].metadata.name}'); do
-          for sec in $(kubectl -n "$ns" get secret -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -E -e '-ca-crt$' -e '-replication$' | grep -v -x -e "$ns-replication" -e "$ns-pki-replication" || true); do
-            kubectl -n "$ns" delete secret "$sec" --ignore-not-found
-          done
-        done
-        kubectl -n bedrock-failover delete secret bedrock-observer-exchange --ignore-not-found
-        rm -rf "{{ failover_dir }}/exchange"
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      changed_when: false
 
     - name: Apply the failover controller
       when: failover_enabled | bool
