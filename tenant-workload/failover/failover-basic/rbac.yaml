@@ -31,7 +31,7 @@ rules:
     resources: ["clusters", "poolers"]
     verbs: ["get", "list"]
   - apiGroups: [""]
-    resources: ["pods", "services", "nodes"]
+    resources: ["pods", "services", "nodes", "namespaces"]
     verbs: ["get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
