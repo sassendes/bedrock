@@ -436,7 +436,14 @@ func (a *Actor) Flip(ctx context.Context, oldPrimary, newPrimary string, epoch i
 	}
 	var services []corev1.Service
 	var flipped []string
+	present := 0
 	for _, ns := range a.cfg.FlipNamespaces {
+		if _, err := a.kube.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		present++
 		list, err := a.kube.CoreV1().Services(ns).List(ctx, metav1.ListOptions{LabelSelector: a.cfg.FlipLabel + "=" + oldName})
 		if err != nil {
 			return nil, err
@@ -469,7 +476,7 @@ func (a *Actor) Flip(ctx context.Context, oldPrimary, newPrimary string, epoch i
 		}
 		flipped = append(flipped, s.Namespace+"/"+s.Name+" → "+host)
 	}
-	if len(flipped) == 0 {
+	if len(flipped) == 0 && present > 0 {
 		return nil, fmt.Errorf("no ExternalName service labelled %s=%s", a.cfg.FlipLabel, oldName)
 	}
 	return flipped, nil
