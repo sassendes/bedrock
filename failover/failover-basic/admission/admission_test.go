@@ -511,6 +511,8 @@ func TestAdmissionAgainstARealAPIServer(t *testing.T) {
 		denied(t, "relabelling the delayed replica live", w.patchCluster("cluster-3", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"bedrockctl.com/db-role": "live"}}}), "only changes to primary")
 		denied(t, "crowning the candidate without promoting it", w.patchCluster("cluster-2", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"bedrockctl.com/db-role": "primary"}}}), "only changes to primary")
 		denied(t, "promoting without the label", w.patchCluster("cluster-2", 1, map[string]any{"spec": map[string]any{"replica": map[string]any{"enabled": false}}}), "sets bedrockctl.com/db-role to primary")
+		denied(t, "fencing by label alone", w.patchCluster("cluster-1", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"bedrockctl.com/db-role": "fenced"}}}), "only changes to primary")
+		denied(t, "labelling the candidate fenced in a promote", w.patchCluster("cluster-2", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"bedrockctl.com/db-role": "fenced"}}, "spec": map[string]any{"replica": map[string]any{"enabled": false}}}), "only changes to primary")
 		denied(t, "touching another label", w.patchCluster("cluster-2", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"team": "x"}}}), "changes no label but")
 	})
 

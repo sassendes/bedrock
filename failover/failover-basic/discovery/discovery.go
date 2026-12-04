@@ -201,10 +201,14 @@ func Discover(ctx context.Context, dyn dynamic.Interface, kube kubernetes.Interf
 // Unmanaged is declared on a cluster the failover must leave alone, such as a point in time restore.
 const Unmanaged = "unmanaged"
 
+const Fenced = "fenced"
+
 func disagree(cfg Config, m Member) string {
 	switch {
 	case m.Declared == "":
 		return fmt.Sprintf("no %s label, a role is declared, never guessed", cfg.RoleLabel)
+	case m.Declared == Fenced && m.Role == RolePrimary:
+		return ""
 	case m.Declared != string(m.Role):
 		return fmt.Sprintf("%s says %s but the spec says %s", cfg.RoleLabel, m.Declared, m.Role)
 	}

@@ -297,11 +297,13 @@ func TestRoleLabelMustAgreeWithTheSpec(t *testing.T) {
 		replica("b2", "b2", "b-rw.b.svc", ""),
 		relabel(primary("c", "c", 3), ""),
 		relabel(primary("restore", "restore", 1), "unmanaged"),
+		relabel(primary("old", "old", 3), "fenced"),
+		relabel(replica("ghost", "ghost", "a-rw.a.svc", ""), "fenced"),
 	}
-	kube := []runtime.Object{rw("a", "a"), rw("b", "b"), rw("c", "c")}
+	kube := []runtime.Object{rw("a", "a"), rw("b", "b"), rw("c", "c"), rw("old", "old")}
 	got := run(t, testConfig(), clusters, kube)
 
-	want := map[string]bool{"liar/liar": true, "shy/shy": true, "crown/crown": true, "slow/slow": true, "b/b": true, "b2/b2": true, "c/c": true}
+	want := map[string]bool{"liar/liar": true, "shy/shy": true, "crown/crown": true, "slow/slow": true, "b/b": true, "b2/b2": true, "c/c": true, "ghost/ghost": true}
 	if len(got.Problems) != len(want) {
 		t.Fatalf("want %d problems, got %+v", len(want), got.Problems)
 	}
@@ -310,8 +312,8 @@ func TestRoleLabelMustAgreeWithTheSpec(t *testing.T) {
 			t.Errorf("unexpected problem %+v", p)
 		}
 	}
-	if len(got.Families) != 1 {
-		t.Fatalf("a primary whose label disagrees, or an unmanaged one, must not form a family, got %+v", got.Families)
+	if len(got.Families) != 2 || got.Families[1].Primary.Key() != "old/old" {
+		t.Fatalf("a primary whose label disagrees, or an unmanaged one, must not form a family, and a fenced primary keeps its own, got %+v", got.Families)
 	}
 	f := got.Families[0]
 	if len(f.Live) != 1 || f.Live[0].Key() != "good/good" {

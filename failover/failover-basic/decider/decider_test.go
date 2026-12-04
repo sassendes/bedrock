@@ -209,6 +209,9 @@ func TestFullFailoverInOrder(t *testing.T) {
 	if an["cnpg.io/reconciliationLoop"] != "disabled" || an["cnpg.io/hibernation"] != "on" {
 		t.Fatalf("old primary annotations %v", an)
 	}
+	if role := l.w.Cluster("cluster-1").GetLabels()["bedrockctl.com/db-role"]; role != "fenced" {
+		t.Fatalf("old primary labelled %q", role)
+	}
 	if n := len(l.w.Pods("cluster-1", "cluster-1")); n != 0 {
 		t.Fatalf("%d old primary pods left", n)
 	}
@@ -749,6 +752,23 @@ func TestAFencedClusterNobodyOwnsPages(t *testing.T) {
 	l.run(d, 1, nil)
 	if v, ok := l.m.Get("bedrock_failover_page", map[string]string{"target": target, "reason": "fenced with no failover that owns the fence, nothing watches it: a human must look"}); !ok || v != 1 {
 		t.Fatal("a fenced cluster with no claim did not page")
+	}
+}
+
+func TestALabelSayingFencedOnALiveClusterPages(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	obj := l.w.Cluster("cluster-1")
+	obj.SetLabels(map[string]string{"bedrockctl.com/db-role": "fenced"})
+	if _, err := l.w.Dyn.Resource(testenv.Clusters).Namespace("cluster-1").Update(context.Background(), obj, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	l.run(d, 45, allDown)
+	if c := l.claim(); c != nil {
+		t.Fatalf("a cluster labelled fenced without the fence was acted on: %+v", c)
+	}
+	if v, ok := l.m.Get("bedrock_failover_page", map[string]string{"target": target, "reason": "labelled fenced but not fenced, not deciding: a human must look"}); !ok || v != 1 {
+		t.Fatal("a cluster labelled fenced without the fence did not page")
 	}
 }
 

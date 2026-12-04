@@ -188,6 +188,10 @@ func (d *Decider) Tick(ctx context.Context) error {
 			return err
 		}
 		c := byTarget[key]
+		if f.Primary.Declared == discovery.Fenced && !d.actor.Fenced(obj) {
+			pages.Add(map[string]string{"target": key, "reason": "labelled fenced but not fenced, not deciding: a human must look"})
+			continue
+		}
 		if d.actor.Fenced(obj) {
 			if c == nil || (c.State == store.ClaimClosed && c.Step == store.StepClaimed) {
 				pages.Add(map[string]string{"target": key, "reason": "fenced with no failover that owns the fence, nothing watches it: a human must look"})

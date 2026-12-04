@@ -293,8 +293,8 @@ spec:
       message: the decider never turns a cluster into a replica
     - expression: "!variables.isClusterUpdate || (variables.newLabels.all(k, k == 'bedrockctl.com/db-role' || (k in variables.oldLabels && variables.oldLabels[k] == variables.newLabels[k])) && variables.oldLabels.all(k, k == 'bedrockctl.com/db-role' || k in variables.newLabels))"
       message: during a failover the decider changes no label but bedrockctl.com/db-role
-    - expression: "!variables.isClusterUpdate || variables.oldRole == variables.newRole || (variables.promotes && variables.newRole == 'primary')"
-      message: bedrockctl.com/db-role only changes to primary, in the same write that promotes
+    - expression: "!variables.isClusterUpdate || variables.oldRole == variables.newRole || (variables.promotes && variables.newRole == 'primary') || (variables.fences && variables.newRole == 'fenced')"
+      message: bedrockctl.com/db-role only changes to primary in the write that promotes or to fenced in the write that fences
     - expression: "!variables.promotes || variables.newRole == 'primary'"
       message: a promotion sets bedrockctl.com/db-role to primary in the same write
     - expression: "!variables.promotes || variables.clusterKey in variables.candidates"

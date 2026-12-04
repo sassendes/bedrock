@@ -200,10 +200,13 @@ func (a *Actor) Fence(ctx context.Context, key string, epoch int64) error {
 	if err != nil {
 		return err
 	}
-	if err := a.patch(ctx, key, epoch, map[string]any{"metadata": map[string]any{"annotations": map[string]any{
-		a.cfg.ReconcileAnnotation:   a.cfg.ReconcileDisabled,
-		a.cfg.HibernationAnnotation: a.cfg.HibernationOn,
-	}}}); err != nil {
+	if err := a.patch(ctx, key, epoch, map[string]any{"metadata": map[string]any{
+		"labels": map[string]any{a.cfg.Discovery.RoleLabel: discovery.Fenced},
+		"annotations": map[string]any{
+			a.cfg.ReconcileAnnotation:   a.cfg.ReconcileDisabled,
+			a.cfg.HibernationAnnotation: a.cfg.HibernationOn,
+		},
+	}}); err != nil {
 		return fmt.Errorf("annotate %s: %w", key, err)
 	}
 	pods, err := a.kube.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: a.instanceSelector(name)})

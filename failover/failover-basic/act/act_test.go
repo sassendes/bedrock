@@ -200,6 +200,9 @@ func TestFenceScalesOnlyItsOwnPoolersToZero(t *testing.T) {
 	if p.GetAnnotations()["bedrockctl.com/failover-epoch"] != "4" {
 		t.Fatalf("pooler write carries no epoch: %v", p.GetAnnotations())
 	}
+	if role := w.Cluster("cluster-1").GetLabels()["bedrockctl.com/db-role"]; role != "fenced" {
+		t.Fatalf("the fenced primary is labelled %q", role)
+	}
 	other, err := w.Dyn.Resource(testenv.Poolers).Namespace("cluster-2").Get(ctx, "cluster-2-pooler-rw", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
