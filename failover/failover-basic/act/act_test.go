@@ -155,6 +155,32 @@ func TestFlipOnlyTouchesTheConfiguredNamespaces(t *testing.T) {
 	}
 }
 
+func TestFlipWithNoFlipNamespaceMovesNothing(t *testing.T) {
+	w := testenv.New()
+	ctx := context.Background()
+	if err := w.Kube.CoreV1().Namespaces().Delete(ctx, "application", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	flipped, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(flipped) != 0 {
+		t.Fatalf("flipped %v", flipped)
+	}
+}
+
+func TestFlipWithNoServiceInAnExistingNamespaceFails(t *testing.T) {
+	w := testenv.New()
+	ctx := context.Background()
+	if err := w.Kube.CoreV1().Services("application").Delete(ctx, "postgres-rw", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1); err == nil {
+		t.Fatal("flip with the namespace present and no service passed")
+	}
+}
+
 func TestFenceScalesOnlyItsOwnPoolersToZero(t *testing.T) {
 	w := testenv.New()
 	ctx := context.Background()

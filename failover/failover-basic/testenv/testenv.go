@@ -128,6 +128,7 @@ func New() *World {
 		Instance("cluster-1", 1, "n1"), Instance("cluster-1", 2, "n2"),
 		Instance("cluster-2", 1, "n3"), Instance("cluster-2", 2, "n4"),
 		Instance("cluster-3", 1, "n4"), Instance("cluster-3", 2, "n5"),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "application"}},
 		&corev1.Service{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "application", Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
 			Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, ExternalName: "cluster-1-pooler-rw.cluster-1.svc.cluster.local"},
