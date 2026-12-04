@@ -10,7 +10,7 @@ kind: Setting
 metadata:
   name: storage-over-provisioning-percentage
   namespace: longhorn-system
-value: "300"
+value: "100"
 ---
 apiVersion: longhorn.io/v1beta2
 kind: Setting
