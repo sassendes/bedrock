@@ -57,7 +57,7 @@ func upProof(target, nonce string) observe.Proof {
 
 func TestExchangeOverMutualTLS(t *testing.T) {
 	cert, key, ca := makeCerts(t, t.TempDir(), "bedrock-observer")
-	serverTLS, clientTLS, err := LoadTLS(cert, key, ca, "bedrock-observer")
+	serverTLS, clientTLS, _, err := LoadTLS(cert, key, ca, "bedrock-observer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestExchangeOverMutualTLS(t *testing.T) {
 
 func TestClientWithoutCertificateIsRefused(t *testing.T) {
 	cert, key, ca := makeCerts(t, t.TempDir(), "bedrock-observer")
-	serverTLS, clientTLS, err := LoadTLS(cert, key, ca, "bedrock-observer")
+	serverTLS, clientTLS, _, err := LoadTLS(cert, key, ca, "bedrock-observer")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,6 +115,7 @@ func TestClientWithoutCertificateIsRefused(t *testing.T) {
 	defer srv.Close()
 	bare := clientTLS.Clone()
 	bare.Certificates = nil
+	bare.GetClientCertificate = nil
 	tr := NewHTTP(bare, time.Second)
 	tr.SetAddrs(map[string]string{"x": strings.TrimPrefix(srv.URL, "https://")})
 	if err := tr.Send(context.Background(), "me", "x", observe.Envelope{Request: &observe.Request{ID: "1"}}); err == nil {
@@ -130,5 +131,29 @@ func TestHandlerRejectsJunk(t *testing.T) {
 		if rec.Code == http.StatusAccepted {
 			t.Fatalf("accepted %q", body)
 		}
+	}
+}
+
+func TestRenewedCertificateIsServedWithoutARestart(t *testing.T) {
+	dir := t.TempDir()
+	cert, key, _ := makeCerts(t, dir, "bedrock-observer")
+	kp, err := NewKeypair(cert, key, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kp.Expiry().IsZero() {
+		t.Fatal("the loaded certificate has no expiry")
+	}
+	first := kp.current().Leaf.Raw
+	makeCerts(t, dir, "bedrock-observer")
+	renewed := kp.current().Leaf.Raw
+	if string(renewed) == string(first) {
+		t.Fatal("a rewritten pair must be picked up on the next use")
+	}
+	if err := os.WriteFile(key, []byte("half written"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if string(kp.current().Leaf.Raw) != string(renewed) {
+		t.Fatal("a pair that does not load must keep the last good one")
 	}
 }

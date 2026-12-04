@@ -1,0 +1,10 @@
+- name: Rotate OpenBao's own listener certificate (issued from its pki, pods reload it without a restart)
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+    force_openbao_cert: true
+  tasks:
+    - name: Issue, hand to every pod and reload
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-cert.yml"

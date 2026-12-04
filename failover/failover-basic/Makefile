@@ -1,4 +1,4 @@
-VERSION ?= 0.4
+VERSION ?= 0.5
 IMAGE ?= ghcr.io/sassendes/bedrock-failover:$(VERSION)
 
 .PHONY: build vet test image print-image

@@ -11,6 +11,7 @@ spec:
       log_statement: "ddl"
     pg_hba:
       - hostnossl all all all reject
+      - hostssl postgres cnpg_pooler_pgbouncer all cert
     synchronous:
       method: any
       number: 1
@@ -25,6 +26,11 @@ spec:
     size: 10Gi
     storageClass: longhorn-encrypted
   enableSuperuserAccess: false
+  certificates:
+    serverCASecret: cluster-2-pki-ca
+    serverTLSSecret: cluster-2-pki-server
+    clientCASecret: cluster-2-pki-ca
+    replicationTLSSecret: cluster-2-pki-replication
   primaryUpdateStrategy: unsupervised
   replicationSlots:
     highAvailability:
@@ -56,15 +62,15 @@ spec:
         host: cluster-1-rw.cluster-1.svc
         user: streaming_replica
         dbname: app
-        sslmode: verify-ca
+        sslmode: verify-full
       sslKey:
-        name: cluster-1-replication
+        name: cluster-2-pki-replication
         key: tls.key
       sslCert:
-        name: cluster-1-replication
+        name: cluster-2-pki-replication
         key: tls.crt
       sslRootCert:
-        name: cluster-1-ca-crt
+        name: cluster-2-pki-ca
         key: ca.crt
       barmanObjectStore:
         destinationPath: s3://cluster-1-backups/wals

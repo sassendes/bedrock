@@ -39,7 +39,7 @@ func main() {
 	dyn, kube := common.Clients(log)
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	cas, err := cli.NewCABundle(ctx, caFlags.Source(kube, common.Namespace), "")
+	cas, err := cli.NewCABundle(ctx, caFlags.Source(), "")
 	if err != nil {
 		log.Error("database cas", "err", err)
 		os.Exit(1)

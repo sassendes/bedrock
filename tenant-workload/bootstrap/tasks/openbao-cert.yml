@@ -1,0 +1,66 @@
+- name: OpenBao serves a certificate from its own pki, renewed when under 30 days are left
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    d=$(mktemp -d)
+    trap 'rm -rf "$d"' EXIT
+    bao() { printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao "$@"' bao "$@"; }
+    kubectl -n openbao get secret openbao-tls -o jsonpath='{.data.tls\.crt}' | base64 -d > "$d/current.crt"
+    kubectl -n openbao get secret openbao-tls -o jsonpath='{.data.ca\.crt}' | base64 -d > "$d/old-ca.crt"
+    bao read -field=certificate pki_openbao/cert/ca > "$d/anchor.crt"
+    if [ "$FORCE" != true ] \
+      && openssl x509 -in "$d/current.crt" -noout -issuer | grep -q 'bedrock openbao ca' \
+      && openssl x509 -in "$d/current.crt" -noout -checkend $((30 * 86400)) >/dev/null \
+      && cmp -s "$d/old-ca.crt" "$d/anchor.crt"; then
+      echo kept
+      exit 0
+    fi
+    bao write -format=json pki_openbao/issue/openbao \
+      common_name=openbao.openbao.svc \
+      alt_names=openbao,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+      ip_sans=127.0.0.1 > "$d/issued.json"
+    jq -r '.data.certificate, .data.issuing_ca' "$d/issued.json" > "$d/tls.crt"
+    jq -r '.data.private_key' "$d/issued.json" > "$d/tls.key"
+    if openssl x509 -in "$d/current.crt" -noout -issuer | grep -q 'bedrock openbao ca'; then
+      cp "$d/anchor.crt" "$d/both.crt"
+    else
+      cat "$d/old-ca.crt" "$d/anchor.crt" > "$d/both.crt"
+    fi
+    kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt="$d/tls.crt" --from-file=tls.key="$d/tls.key" --from-file=ca.crt="$d/both.crt" --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt="$d/both.crt" --dry-run=client -o yaml | kubectl apply -f -
+    want=$(sha256sum < "$d/tls.crt" | cut -d' ' -f1)
+    for pod in openbao-0 openbao-1 openbao-2; do
+      seen=no
+      for try in $(seq 1 30); do
+        got=$(kubectl -n openbao exec "$pod" -c openbao -- cat /openbao/tls/tls.crt | sha256sum | cut -d' ' -f1)
+        if [ "$got" = "$want" ]; then seen=yes; break; fi
+        sleep 10
+      done
+      if [ "$seen" != yes ]; then echo "$pod never saw the new certificate"; exit 1; fi
+      kubectl -n openbao exec "$pod" -c openbao -- sh -c 'kill -HUP 1'
+    done
+    for pod in openbao-0 openbao-1 openbao-2; do
+      ok=no
+      for try in $(seq 1 12); do
+        if kubectl -n openbao exec -i "$pod" -c openbao -- sh -c 'cat > /tmp/anchor.crt && BAO_CACERT=/tmp/anchor.crt bao status >/dev/null; rc=$?; rm -f /tmp/anchor.crt; [ "$rc" -ne 1 ]' < "$d/anchor.crt"; then
+          ok=yes
+          break
+        fi
+        sleep 5
+      done
+      if [ "$ok" != yes ]; then echo "$pod does not serve a certificate its own intermediate vouches for"; exit 1; fi
+    done
+    kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt="$d/tls.crt" --from-file=tls.key="$d/tls.key" --from-file=ca.crt="$d/anchor.crt" --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt="$d/anchor.crt" --dry-run=client -o yaml | kubectl apply -f -
+    kubectl -n secrets-store rollout restart daemonset/openbao-csi-provider
+    kubectl -n secrets-store rollout status daemonset/openbao-csi-provider --timeout=300s
+    echo issued
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    FORCE: "{{ force_openbao_cert | default(false) | bool | lower }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+  register: openbao_cert
+  changed_when: "'issued' in openbao_cert.stdout"
+  no_log: true

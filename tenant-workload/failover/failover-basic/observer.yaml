@@ -43,6 +43,7 @@ spec:
         - name: observer
           image: ghcr.io/sassendes/bedrock-failover:0.4@sha256:bc0666c9fe2054f11b1d4f8a5738d67278d80a8a8e08b86c843f4af28872b35e
           command: ["/observer"]
+          args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
             - name: NODE_NAME
               valueFrom:
@@ -97,6 +98,9 @@ spec:
             - name: exchange-tls
               mountPath: /etc/bedrock/exchange
               readOnly: true
+            - name: db-ca
+              mountPath: /etc/bedrock/db-ca
+              readOnly: true
             - name: run
               mountPath: /run/bedrock
       volumes:
@@ -107,8 +111,17 @@ spec:
             volumeAttributes:
               secretProviderClass: bedrock-observer-pg
         - name: exchange-tls
-          secret:
-            secretName: bedrock-observer-exchange
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-observer-exchange
+        - name: db-ca
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-db-ca
         - name: run
           emptyDir:
             medium: Memory
@@ -159,6 +172,7 @@ spec:
         - name: observer
           image: ghcr.io/sassendes/bedrock-failover:0.4@sha256:bc0666c9fe2054f11b1d4f8a5738d67278d80a8a8e08b86c843f4af28872b35e
           command: ["/observer"]
+          args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
             - name: NODE_NAME
               valueFrom:
@@ -213,6 +227,9 @@ spec:
             - name: exchange-tls
               mountPath: /etc/bedrock/exchange
               readOnly: true
+            - name: db-ca
+              mountPath: /etc/bedrock/db-ca
+              readOnly: true
             - name: run
               mountPath: /run/bedrock
       volumes:
@@ -223,8 +240,17 @@ spec:
             volumeAttributes:
               secretProviderClass: bedrock-observer-pg
         - name: exchange-tls
-          secret:
-            secretName: bedrock-observer-exchange
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-observer-exchange
+        - name: db-ca
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-db-ca
         - name: run
           emptyDir:
             medium: Memory

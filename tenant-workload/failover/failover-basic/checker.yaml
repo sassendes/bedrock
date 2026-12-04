@@ -32,6 +32,7 @@ spec:
         - name: checker
           image: ghcr.io/sassendes/bedrock-failover:0.4@sha256:bc0666c9fe2054f11b1d4f8a5738d67278d80a8a8e08b86c843f4af28872b35e
           command: ["/checker"]
+          args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
             - name: POD_NAMESPACE
               valueFrom:
@@ -69,3 +70,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          volumeMounts:
+            - name: db-ca
+              mountPath: /etc/bedrock/db-ca
+              readOnly: true
+      volumes:
+        - name: db-ca
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-db-ca

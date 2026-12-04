@@ -510,17 +510,16 @@ func TestAdmissionAgainstARealAPIServer(t *testing.T) {
 		denied(t, "touching another label", w.patchCluster("cluster-2", 1, map[string]any{"metadata": map[string]any{"labels": map[string]any{"team": "x"}}}), "changes no label but")
 	})
 
-	t.Run("only their owners write votes, claims and database cas", func(t *testing.T) {
+	t.Run("only their owners write votes and claims, kyverno writes nothing", func(t *testing.T) {
 		write := func(user, name string) error {
 			kc := kubernetes.NewForConfigOrDie(w.api.as(user, "some-pod"))
 			_, err := kc.CoreV1().ConfigMaps("bedrock-failover").Create(w.ctx, &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name}, Data: map[string]string{"ca.crt": "x"}}, metav1.CreateOptions{})
 			return err
 		}
-		allowed(t, "kyverno writing a database ca", write(kyvernoUser, "db-ca-cluster-9"))
+		denied(t, "kyverno writing what used to be a database ca", write(kyvernoUser, "db-ca-cluster-9"), "kyverno writes nothing here")
 		denied(t, "kyverno writing a vote", write(kyvernoUser, "vote-n1-a"), "no workload but an observer writes votes")
 		denied(t, "kyverno writing a claim", write(kyvernoUser, "claim-cluster-1.cluster-1"), "no workload but the decider writes claims")
-		denied(t, "kyverno writing anything else", write(kyvernoUser, "something"), "kyverno writes nothing here but the database cas")
-		denied(t, "another workload writing a database ca", write(strangerUser, "db-ca-cluster-8"), "no workload but kyverno writes the database cas")
+		denied(t, "kyverno writing anything else", write(kyvernoUser, "something"), "kyverno writes nothing here")
 		denied(t, "another workload writing a claim", write(strangerUser, "claim-cluster-2.cluster-2"), "no workload but the decider writes claims")
 		denied(t, "another workload writing a vote", write(strangerUser, "vote-n2-b"), "no workload but an observer writes votes")
 	})

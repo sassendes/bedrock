@@ -11,6 +11,7 @@ spec:
       log_statement: "ddl"
     pg_hba:
       - hostnossl all all all reject
+      - hostssl postgres cnpg_pooler_pgbouncer all cert
     synchronous:
       method: any
       number: 1
@@ -25,6 +26,11 @@ spec:
     size: 10Gi
     storageClass: longhorn-encrypted
   enableSuperuserAccess: false
+  certificates:
+    serverCASecret: cluster-1-pki-ca
+    serverTLSSecret: cluster-1-pki-server
+    clientCASecret: cluster-1-pki-ca
+    replicationTLSSecret: cluster-1-pki-replication
   primaryUpdateStrategy: unsupervised
   replicationSlots:
     highAvailability:

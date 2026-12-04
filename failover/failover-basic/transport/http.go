@@ -3,6 +3,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -112,30 +113,93 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 }
 
-func LoadTLS(certFile, keyFile, caFile, serverName string) (server, client *tls.Config, err error) {
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+// Keypair serves the exchange certificate from files the CSI driver rewrites on every rotation. A changed pair
+// is loaded on the next handshake after recheck has passed, and a pair that does not load keeps the last good one.
+type Keypair struct {
+	certFile, keyFile string
+	recheck           time.Duration
+	mu                sync.Mutex
+	cert              *tls.Certificate
+	sum               [32]byte
+	checked           time.Time
+}
+
+func NewKeypair(certFile, keyFile string, recheck time.Duration) (*Keypair, error) {
+	k := &Keypair{certFile: certFile, keyFile: keyFile, recheck: recheck}
+	if err := k.reload(); err != nil {
+		return nil, err
+	}
+	k.checked = time.Now()
+	return k, nil
+}
+
+func (k *Keypair) reload() error {
+	certPEM, err := os.ReadFile(k.certFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load keypair: %w", err)
+		return fmt.Errorf("read certificate: %w", err)
+	}
+	keyPEM, err := os.ReadFile(k.keyFile)
+	if err != nil {
+		return fmt.Errorf("read key: %w", err)
+	}
+	h := sha256.New()
+	h.Write(certPEM)
+	h.Write(keyPEM)
+	var sum [32]byte
+	copy(sum[:], h.Sum(nil))
+	if k.cert != nil && sum == k.sum {
+		return nil
+	}
+	cert, err := tls.X509KeyPair(certPEM, keyPEM)
+	if err != nil {
+		return fmt.Errorf("load keypair: %w", err)
+	}
+	k.cert, k.sum = &cert, sum
+	return nil
+}
+
+func (k *Keypair) current() *tls.Certificate {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if time.Since(k.checked) >= k.recheck {
+		k.checked = time.Now()
+		_ = k.reload()
+	}
+	return k.cert
+}
+
+// Expiry is when the certificate in use runs out.
+func (k *Keypair) Expiry() time.Time {
+	if c := k.current(); c != nil && c.Leaf != nil {
+		return c.Leaf.NotAfter
+	}
+	return time.Time{}
+}
+
+func LoadTLS(certFile, keyFile, caFile, serverName string) (server, client *tls.Config, kp *Keypair, err error) {
+	kp, err = NewKeypair(certFile, keyFile, 10*time.Second)
+	if err != nil {
+		return nil, nil, nil, err
 	}
 	caPEM, err := os.ReadFile(caFile)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read ca: %w", err)
+		return nil, nil, nil, fmt.Errorf("read ca: %w", err)
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM(caPEM) {
-		return nil, nil, errors.New("ca file holds no certificate")
+		return nil, nil, nil, errors.New("ca file holds no certificate")
 	}
 	server = &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{cert},
-		ClientCAs:    pool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
+		MinVersion:     tls.VersionTLS13,
+		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return kp.current(), nil },
+		ClientCAs:      pool,
+		ClientAuth:     tls.RequireAndVerifyClientCert,
 	}
 	client = &tls.Config{
-		MinVersion:   tls.VersionTLS13,
-		Certificates: []tls.Certificate{cert},
-		RootCAs:      pool,
-		ServerName:   serverName,
+		MinVersion:           tls.VersionTLS13,
+		GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return kp.current(), nil },
+		RootCAs:              pool,
+		ServerName:           serverName,
 	}
-	return server, client, nil
+	return server, client, kp, nil
 }
