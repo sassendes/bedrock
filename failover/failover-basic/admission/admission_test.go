@@ -150,7 +150,9 @@ func (a *apiserver) as(user, pod string) *rest.Config {
 const deciderUser = "system:serviceaccount:bedrock-failover:bedrock-decider"
 const deciderPod = "bedrock-decider-0"
 const kyvernoUser = "system:serviceaccount:kyverno:kyverno-background-controller"
-const strangerUser = "system:serviceaccount:application:grafana"
+const flipNamespace = "tenant"
+
+const strangerUser = "system:serviceaccount:observability:grafana"
 
 type world struct {
 	t       *testing.T
@@ -270,7 +272,7 @@ func setup(t *testing.T) *world {
 	for _, obj := range decode(t, []byte(clusterCRD)) {
 		mustApply(t, ctx, dyn, obj)
 	}
-	for _, ns := range []string{"bedrock-failover", "cluster-1", "cluster-2", "cluster-3", "application"} {
+	for _, ns := range []string{"bedrock-failover", "cluster-1", "cluster-2", "cluster-3", flipNamespace} {
 		mustApply(t, ctx, dyn, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": ns, "labels": map[string]any{"bedrockctl.com/failover-scope": "true"}}}})
 	}
 	deadline := time.Now().Add(30 * time.Second)
@@ -319,10 +321,10 @@ func setup(t *testing.T) *world {
 		}
 	}
 	svc := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "application", Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
+		ObjectMeta: metav1.ObjectMeta{Namespace: flipNamespace, Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
 		Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, ExternalName: "cluster-1-pooler-rw.cluster-1.svc.cluster.local"},
 	}
-	if _, err := kube.CoreV1().Services("application").Create(ctx, svc, metav1.CreateOptions{}); err != nil {
+	if _, err := kube.CoreV1().Services(flipNamespace).Create(ctx, svc, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -357,7 +359,9 @@ func setup(t *testing.T) *world {
 	dc := a.as(deciderUser, deciderPod)
 	w := &world{t: t, ctx: ctx, api: a, admin: store.New(kube, store.DefaultConfig()), kube: kube, dyn: dyn,
 		dKube: kubernetes.NewForConfigOrDie(dc), dDyn: dynamic.NewForConfigOrDie(dc)}
-	w.decider = act.New(w.dDyn, w.dKube, act.DefaultConfig())
+	ac := act.DefaultConfig()
+	ac.FlipNamespaces = []string{flipNamespace}
+	w.decider = act.New(w.dDyn, w.dKube, ac)
 
 	deadline = time.Now().Add(30 * time.Second)
 	for {
@@ -436,7 +440,7 @@ func (w *world) flip(host string, epoch int64) error {
 		},
 		"spec": map[string]any{"externalName": host},
 	})
-	_, err := w.dKube.CoreV1().Services("application").Patch(w.ctx, "postgres-rw", types.MergePatchType, b, metav1.PatchOptions{})
+	_, err := w.dKube.CoreV1().Services(flipNamespace).Patch(w.ctx, "postgres-rw", types.MergePatchType, b, metav1.PatchOptions{})
 	return err
 }
 
@@ -579,7 +583,7 @@ func TestAdmissionAgainstARealAPIServer(t *testing.T) {
 		allowed(t, "repoint the delayed follower", w.patchCluster("cluster-3", 1, map[string]any{"spec": map[string]any{"replica": map[string]any{"source": "cluster-2"}}}))
 		allowed(t, "promote", w.decider.Promote(w.ctx, "cluster-2/cluster-2", 1))
 		allowed(t, "flip", w.flip(host2, 1))
-		svc, err := w.kube.CoreV1().Services("application").Get(w.ctx, "postgres-rw", metav1.GetOptions{})
+		svc, err := w.kube.CoreV1().Services(flipNamespace).Get(w.ctx, "postgres-rw", metav1.GetOptions{})
 		if err != nil || svc.Spec.ExternalName != host2 {
 			t.Fatalf("postgres-rw %v %v", svc.Spec.ExternalName, err)
 		}

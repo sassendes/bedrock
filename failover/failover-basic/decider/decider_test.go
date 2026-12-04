@@ -103,7 +103,9 @@ func newLab(t *testing.T) *lab {
 func (l *lab) decider(identity string) *Decider {
 	cfg := DefaultConfig()
 	cfg.Identity = identity
-	a := act.New(l.w.Dyn, l.w.Kube, act.DefaultConfig())
+	ac := act.DefaultConfig()
+	ac.FlipNamespaces = []string{testenv.FlipNamespace}
+	a := act.New(l.w.Dyn, l.w.Kube, ac)
 	d, err := New(l.w.Dyn, l.w.Kube, a.Config().Discovery, l.st, a, cfg, func() bool { return l.leader }, l.m, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		l.t.Fatal(err)
@@ -217,7 +219,7 @@ func TestFullFailoverInOrder(t *testing.T) {
 	if src != "cluster-2" {
 		t.Fatalf("cluster-3 follows %q", src)
 	}
-	svc, err := l.w.Kube.CoreV1().Services("application").Get(context.Background(), "postgres-rw", metav1.GetOptions{})
+	svc, err := l.w.Kube.CoreV1().Services(testenv.FlipNamespace).Get(context.Background(), "postgres-rw", metav1.GetOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

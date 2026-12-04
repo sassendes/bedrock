@@ -811,7 +811,7 @@
           role nats nats 'path "apps/data/nats/server" {\n  capabilities = ["read"]\n}\n'
           role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
           role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
-          role bedrock-app application 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-app observability 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
           role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\npath "pki_failover/issue/bedrock-observer" {\n  capabilities = ["update"]\n  allowed_parameters = {\n    "common_name" = ["bedrock-observer"]\n  }\n}\npath "pki_failover/cert/ca" {\n  capabilities = ["read"]\n}\n'
           role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
           role bedrock-beatstore bedrock-failover 'path "apps/data/failover/beatstore" {\n  capabilities = ["read"]\n}\n'

@@ -48,7 +48,6 @@ func DefaultConfig() Config {
 		HibernationOn:          "on",
 		PrimaryServiceSelector: "cnpg.io/instanceRole=primary",
 		FlipLabel:              "bedrockctl.com/points-at",
-		FlipNamespaces:         []string{"application"},
 		ClusterDomain:          "cluster.local",
 		HealthyPhase:           "Cluster in healthy state",
 		EpochAnnotation:        "bedrockctl.com/failover-epoch",

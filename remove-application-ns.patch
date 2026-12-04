@@ -1,0 +1,479 @@
+diff --git a/docs/content/docs/components/cloudnativepg.md b/docs/content/docs/components/cloudnativepg.md
+index 3549c7a..2fe7383 100644
+--- a/docs/content/docs/components/cloudnativepg.md
++++ b/docs/content/docs/components/cloudnativepg.md
+@@ -54,7 +54,7 @@ The replicas need cluster-1's CA and replication certificate in their own namesp
+ 
+ Each cluster has a PgBouncer `Pooler` with more than one instance in transaction mode, `max_client_conn` 1000 and `default_pool_size` 25, and a disruption budget that keeps one running. Each pooler pod requests 50m and 64 MiB, with limits of 500m and 256 MiB, so it is never a best effort pod in the write path. The poolers on cluster-2 and cluster-3 stay ready but only accept writes once their cluster is promoted.
+ 
+-`postgres-rw.application.svc` is an `ExternalName` service pointing at the active pooler. Promotion changes only where it points. It arrives with the first tenant app.
++`postgres-rw` is an `ExternalName` service pointing at the active pooler. Promotion changes only where it points. The decider repoints it only in the namespaces given with `-flip-namespaces`.
+ 
+ ## Backups
+ 
+@@ -95,5 +95,5 @@ OpenBao connects with `sslmode=verify-full`, so it checks both the certificate a
+ 
+ The connection string is built from every namespace labelled `bedrockctl.com/database`. `make add-replica` waits for the new replica's CA in the bundle, then rewrites the connection string with the new cluster in it. OpenBao keeps the stored password when only the connection string changes.
+ 
+-An application mounts the `bedrock-app-db` SecretProviderClass in `application` with the `bedrock-app` service account. Both arrive with the first tenant app. The app reads `username` and `password` from the files. It should read the files again each time it opens a connection.
++An application mounts the `bedrock-app-db` SecretProviderClass in `observability` with the `bedrock-app` service account. The app reads `username` and `password` from the files. It should read the files again each time it opens a connection.
+ 
+diff --git a/docs/content/docs/components/failover.md b/docs/content/docs/components/failover.md
+index 907a4e0..5e2afa2 100644
+--- a/docs/content/docs/components/failover.md
++++ b/docs/content/docs/components/failover.md
+@@ -194,7 +194,7 @@ The decider has the permissions to fence and promote. Admission decides when it
+ | `bedrock-failover-pods` | A pod in `bedrock-failover` runs only the `bedrock-failover` image pinned by digest, with cpu and memory limits. This lives in the API server and not in Kyverno, so the controller's pods can always be recreated even while Kyverno is down |
+ | `bedrock-checker-halt` | While the checker holds any primary, every decider write to clusters, pods and Services is refused |
+ 
+-The policies that read an object deny everything they match when the object is missing. That is why `admission.yaml` creates those objects first, why their deletion is refused, and why the policies only match namespaces labelled `bedrockctl.com/failover-scope: "true"`: `cluster-1`, `cluster-2`, `cluster-3`, `application` and `bedrock-failover`. To remove the controller, delete the policies and their bindings before the namespace.
++The policies that read an object deny everything they match when the object is missing. That is why `admission.yaml` creates those objects first, why their deletion is refused, and why the policies only match namespaces labelled `bedrockctl.com/failover-scope: "true"`: `cluster-1`, `cluster-2`, `cluster-3` and `bedrock-failover`. To remove the controller, delete the policies and their bindings before the namespace.
+ 
+ ## The checker
+ 
+@@ -281,7 +281,7 @@ Every value is a flag on the binary. The defaults are the values in use.
+ | `-promote-timeout` | decider | 5m | How long to wait for the promoted cluster to be healthy |
+ | `-round-stale` | decider, checker | 15s | The verifier counts as stalled after this |
+ | `-observers-per-node` | decider, verifier, checker | 2 | Observers folded into one node vote |
+-| `-flip-namespaces` | decider | application | The only namespaces whose `ExternalName` Services are repointed |
++| `-flip-namespaces` | decider | none | The only namespaces whose `ExternalName` Services are repointed. A namespace that does not exist is skipped |
+ 
+ ## Pausing failover
+ 
+diff --git a/docs/content/docs/concepts/data-and-storage.md b/docs/content/docs/concepts/data-and-storage.md
+index 98d0d56..32e18fe 100644
+--- a/docs/content/docs/concepts/data-and-storage.md
++++ b/docs/content/docs/concepts/data-and-storage.md
+@@ -35,7 +35,7 @@ cluster-2 and cluster-3 are separate clusters, not extra instances. A problem th
+ 
+ ## How applications connect
+ 
+-Applications never connect to a database pod directly. They use `postgres-rw.application.svc:5432`, which arrives with the first tenant app and points at cluster-1's PgBouncer pooler. If cluster-2 is promoted, that name is pointed at cluster-2's pooler and applications reconnect without a configuration change.
++Applications never connect to a database pod directly. They use `postgres-rw`, an `ExternalName` service that points at cluster-1's PgBouncer pooler. If cluster-2 is promoted, that name is pointed at cluster-2's pooler and applications reconnect without a configuration change.
+ 
+ ## Backups
+ 
+diff --git a/docs/content/docs/concepts/tenant-cluster.md b/docs/content/docs/concepts/tenant-cluster.md
+index 39ef658..405fe05 100644
+--- a/docs/content/docs/concepts/tenant-cluster.md
++++ b/docs/content/docs/concepts/tenant-cluster.md
+@@ -52,7 +52,6 @@ Components are grouped by what they need, not by product. The rule is that a nam
+ | Namespace | Holds | Pod Security |
+ |---|---|---|
+ | `observability` | Prometheus, Alertmanager, Grafana, Loki, Tempo, OpenCost, exporters | restricted |
+-| `application` | Tenant apps and `postgres-rw`, created with the first tenant app | restricted |
+ | `node-agents` | Alloy and node-exporter, which read from the host | privileged |
+ | `cluster-1`, `cluster-2`, `cluster-3` | The PostgreSQL clusters and their poolers | restricted |
+ | `bedrock-failover` | The failover controller | restricted |
+diff --git a/docs/content/docs/reference/namespaces.md b/docs/content/docs/reference/namespaces.md
+index 1331c4f..d72d323 100644
+--- a/docs/content/docs/reference/namespaces.md
++++ b/docs/content/docs/reference/namespaces.md
+@@ -8,7 +8,6 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
+ | Namespace | Holds | Pod Security | Same-namespace traffic |
+ |---|---|---|---|
+ | `observability` | Prometheus, Alertmanager, Grafana, Loki, Tempo, OpenCost, kube-state-metrics, blackbox exporter | restricted | Per component only |
+-| `application` | Created with the first tenant app. Holds the apps, the `postgres-rw` service and the `bedrock-app` service account | restricted | None |
+ | `node-agents` | Alloy, node-exporter | privileged | None |
+ | `cluster-1` | Primary PostgreSQL cluster and its pooler | restricted | Allowed |
+ | `cluster-2` | Live replica cluster and its pooler | restricted | Allowed |
+@@ -28,7 +27,7 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
+ | `kafka` | Strimzi and Kafka, when enabled | restricted | Allowed |
+ | `kube-system` | RKE2 components, Cilium, CoreDNS | set by RKE2 | Allowed |
+ 
+-Default service accounts in every namespace have `automountServiceAccountToken: false`. Tenant apps run in `application` and never next to the monitoring stack.
++Default service accounts in every namespace have `automountServiceAccountToken: false`.
+ 
+ ## Namespace labels
+ 
+diff --git a/docs/content/docs/reference/policies.md b/docs/content/docs/reference/policies.md
+index 0c34f89..c3f1aad 100644
+--- a/docs/content/docs/reference/policies.md
++++ b/docs/content/docs/reference/policies.md
+@@ -11,10 +11,10 @@ Files are in `tenant-workload/kyverno/`.
+ 
+ | Policy | Checks | Namespaces | Action | If Kyverno is down |
+ |---|---|---|---|---|
+-| `disallow-latest-tag` | Every container, init container and ephemeral container has an explicit tag that is not `latest` | `observability`, `application`, `node-agents` | Deny | Fail closed |
+-| `require-resource-limits` | CPU and memory limits on containers and init containers | `observability`, `application`, `node-agents` | Deny | Fail closed |
+-| `harden-run-as-nonroot` | Fills in `runAsNonRoot`, `seccompProfile`, `allowPrivilegeEscalation: false` and `drop: ALL` | `observability`, `application` | Mutate | Fail closed |
+-| `registry-allowlist-strict` | Images come from an allowed publisher | `observability`, `application`, `node-agents`, `reloader` | Deny | Fail closed |
++| `disallow-latest-tag` | Every container, init container and ephemeral container has an explicit tag that is not `latest` | `observability`, `node-agents` | Deny | Fail closed |
++| `require-resource-limits` | CPU and memory limits on containers and init containers | `observability`, `node-agents` | Deny | Fail closed |
++| `harden-run-as-nonroot` | Fills in `runAsNonRoot`, `seccompProfile`, `allowPrivilegeEscalation: false` and `drop: ALL` | `observability` | Mutate | Fail closed |
++| `registry-allowlist-strict` | Images come from an allowed publisher | `observability`, `node-agents`, `reloader` | Deny | Fail closed |
+ | `registry-allowlist-data` | Images come from an allowed publisher | `garage`, `openbao`, `secrets-store`, `falco`, `nats`, `valkey`, `kafka`, `prometheus-operator`, `bedrock-failover` | Deny | Fail open |
+ | `registry-allowlist-database` | Images come from an allowed publisher | Any namespace labelled `bedrockctl.com/database: "true"`, such as a replica added with `make add-replica` | Deny | Fail open |
+ | `restrict-priority-classes` | Reserved priority classes are used only where allowed | all | Deny | Fail open |
+diff --git a/docs/content/docs/reference/resources.md b/docs/content/docs/reference/resources.md
+index 5322b18..ade3a63 100644
+--- a/docs/content/docs/reference/resources.md
++++ b/docs/content/docs/reference/resources.md
+@@ -86,4 +86,4 @@ These run only when turned on. All run at `bedrock-workload`.
+ 
+ ## Changing a value
+ 
+-Edit the `resources` block in the component's file and apply it. In `observability`, `application` and `node-agents`, the `require-resource-limits` policy rejects any container without CPU and memory limits, so a limit can be changed but never removed.
++Edit the `resources` block in the component's file and apply it. In `observability` and `node-agents`, the `require-resource-limits` policy rejects any container without CPU and memory limits, so a limit can be changed but never removed.
+diff --git a/docs/content/docs/tasks/config-reloads.md b/docs/content/docs/tasks/config-reloads.md
+index e461d5d..481d412 100644
+--- a/docs/content/docs/tasks/config-reloads.md
++++ b/docs/content/docs/tasks/config-reloads.md
+@@ -9,7 +9,7 @@ Many programs read their configuration file once at startup. Updating the Config
+ 
+ ## Before you begin
+ 
+-Reloader watches the `observability`, `application` and `node-agents` namespaces, and only ConfigMaps. It ignores Secrets on purpose.
++Reloader watches the `observability` and `node-agents` namespaces, and only ConfigMaps. It ignores Secrets on purpose.
+ 
+ ## Add the annotation
+ 
+diff --git a/docs/content/docs/tasks/upgrade-component.md b/docs/content/docs/tasks/upgrade-component.md
+index 5110fce..578f942 100644
+--- a/docs/content/docs/tasks/upgrade-component.md
++++ b/docs/content/docs/tasks/upgrade-component.md
+@@ -28,7 +28,7 @@ Every image in the repository is pinned by tag and digest, and every bundle the
+    image: grafana/loki:<new tag>@sha256:<digest>
+    ```
+ 
+-3. Check that the registry is allowed. Images in `observability`, `application`, `node-agents` and `reloader` must come from a publisher in the [registry allowlist]({{< relref "image-publishers" >}}). A new version from the same publisher is already allowed.
++3. Check that the registry is allowed. Images in `observability`, `node-agents` and `reloader` must come from a publisher in the [registry allowlist]({{< relref "image-publishers" >}}). A new version from the same publisher is already allowed.
+ 
+ 4. Apply the file and wait for the rollout:
+ 
+diff --git a/failover/failover-basic/act/act.go b/failover/failover-basic/act/act.go
+index 2ac74ea..51cf2c7 100644
+--- a/failover/failover-basic/act/act.go
++++ b/failover/failover-basic/act/act.go
+@@ -48,7 +48,6 @@ func DefaultConfig() Config {
+ 		HibernationOn:          "on",
+ 		PrimaryServiceSelector: "cnpg.io/instanceRole=primary",
+ 		FlipLabel:              "bedrockctl.com/points-at",
+-		FlipNamespaces:         []string{"application"},
+ 		ClusterDomain:          "cluster.local",
+ 		HealthyPhase:           "Cluster in healthy state",
+ 		EpochAnnotation:        "bedrockctl.com/failover-epoch",
+diff --git a/failover/failover-basic/act/act_test.go b/failover/failover-basic/act/act_test.go
+index 485feb0..e480f2c 100644
+--- a/failover/failover-basic/act/act_test.go
++++ b/failover/failover-basic/act/act_test.go
+@@ -15,7 +15,7 @@ import (
+ 
+ func TestRepointNeedsAPreparedEntry(t *testing.T) {
+ 	w := testenv.New()
+-	a := New(w.Dyn, w.Kube, DefaultConfig())
++	a := New(w.Dyn, w.Kube, testConfig())
+ 	ok, msg, err := a.Repoint(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -31,7 +31,7 @@ func TestRepointNeedsAPreparedEntry(t *testing.T) {
+ 
+ func TestRepointIsIdempotent(t *testing.T) {
+ 	w := testenv.New()
+-	a := New(w.Dyn, w.Kube, DefaultConfig())
++	a := New(w.Dyn, w.Kube, testConfig())
+ 	for i := 0; i < 2; i++ {
+ 		ok, _, err := a.Repoint(context.Background(), "cluster-3/cluster-3", "cluster-2/cluster-2", 1)
+ 		if err != nil || !ok {
+@@ -49,7 +49,7 @@ func TestStableHostFallsBackToThePrimaryService(t *testing.T) {
+ 	if err := w.Dyn.Resource(testenv.Poolers).Namespace("cluster-2").Delete(context.Background(), "cluster-2-pooler-rw", metav1.DeleteOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	h, err := New(w.Dyn, w.Kube, DefaultConfig()).StableHost(context.Background(), "cluster-2/cluster-2")
++	h, err := New(w.Dyn, w.Kube, testConfig()).StableHost(context.Background(), "cluster-2/cluster-2")
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -60,7 +60,7 @@ func TestStableHostFallsBackToThePrimaryService(t *testing.T) {
+ 
+ func TestFlipRefusesWhenNothingIsLabelled(t *testing.T) {
+ 	w := testenv.New()
+-	if _, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1); err == nil {
++	if _, err := New(w.Dyn, w.Kube, testConfig()).Flip(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1); err == nil {
+ 		t.Fatal("flip with no labelled service succeeded")
+ 	}
+ }
+@@ -68,7 +68,7 @@ func TestFlipRefusesWhenNothingIsLabelled(t *testing.T) {
+ func TestFlipIsSafeToRepeat(t *testing.T) {
+ 	w := testenv.New()
+ 	ctx := context.Background()
+-	a := New(w.Dyn, w.Kube, DefaultConfig())
++	a := New(w.Dyn, w.Kube, testConfig())
+ 	first, err := a.Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 7)
+ 	if err != nil {
+ 		t.Fatal(err)
+@@ -100,7 +100,7 @@ func TestTerminatingPodIsNotAFence(t *testing.T) {
+ 	if err := w.Kube.CoreV1().Pods("cluster-1").Delete(ctx, "cluster-1-2", metav1.DeleteOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	ok, reason, err := New(w.Dyn, w.Kube, DefaultConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
++	ok, reason, err := New(w.Dyn, w.Kube, testConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -111,7 +111,7 @@ func TestTerminatingPodIsNotAFence(t *testing.T) {
+ 
+ func TestPromotedNeedsHealthy(t *testing.T) {
+ 	w := testenv.New()
+-	a := New(w.Dyn, w.Kube, DefaultConfig())
++	a := New(w.Dyn, w.Kube, testConfig())
+ 	ctx := context.Background()
+ 	if ok, _, _ := a.Promoted(ctx, "cluster-2/cluster-2"); ok {
+ 		t.Fatal("a replica counted as promoted")
+@@ -139,11 +139,11 @@ func TestFlipOnlyTouchesTheConfiguredNamespaces(t *testing.T) {
+ 	if _, err := w.Kube.CoreV1().Services("someone-else").Create(ctx, stray, metav1.CreateOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	flipped, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
++	flipped, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if len(flipped) != 1 || !strings.HasPrefix(flipped[0], "application/postgres-rw") {
++	if len(flipped) != 1 || !strings.HasPrefix(flipped[0], testenv.FlipNamespace+"/postgres-rw") {
+ 		t.Fatalf("flipped %v", flipped)
+ 	}
+ 	got, err := w.Kube.CoreV1().Services("someone-else").Get(ctx, "postgres-rw", metav1.GetOptions{})
+@@ -158,10 +158,10 @@ func TestFlipOnlyTouchesTheConfiguredNamespaces(t *testing.T) {
+ func TestFlipWithNoFlipNamespaceMovesNothing(t *testing.T) {
+ 	w := testenv.New()
+ 	ctx := context.Background()
+-	if err := w.Kube.CoreV1().Namespaces().Delete(ctx, "application", metav1.DeleteOptions{}); err != nil {
++	if err := w.Kube.CoreV1().Namespaces().Delete(ctx, testenv.FlipNamespace, metav1.DeleteOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	flipped, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
++	flipped, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -173,10 +173,10 @@ func TestFlipWithNoFlipNamespaceMovesNothing(t *testing.T) {
+ func TestFlipWithNoServiceInAnExistingNamespaceFails(t *testing.T) {
+ 	w := testenv.New()
+ 	ctx := context.Background()
+-	if err := w.Kube.CoreV1().Services("application").Delete(ctx, "postgres-rw", metav1.DeleteOptions{}); err != nil {
++	if err := w.Kube.CoreV1().Services(testenv.FlipNamespace).Delete(ctx, "postgres-rw", metav1.DeleteOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+-	if _, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1); err == nil {
++	if _, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1); err == nil {
+ 		t.Fatal("flip with the namespace present and no service passed")
+ 	}
+ }
+@@ -184,7 +184,7 @@ func TestFlipWithNoServiceInAnExistingNamespaceFails(t *testing.T) {
+ func TestFenceScalesOnlyItsOwnPoolersToZero(t *testing.T) {
+ 	w := testenv.New()
+ 	ctx := context.Background()
+-	a := New(w.Dyn, w.Kube, DefaultConfig())
++	a := New(w.Dyn, w.Kube, testConfig())
+ 	for i := 0; i < 2; i++ {
+ 		if err := a.Fence(ctx, "cluster-1/cluster-1", 4); err != nil {
+ 			t.Fatal(err)
+@@ -217,7 +217,7 @@ func TestAPoolerStillUpIsNotAFence(t *testing.T) {
+ 			t.Fatal(err)
+ 		}
+ 	}
+-	ok, reason, err := New(w.Dyn, w.Kube, DefaultConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
++	ok, reason, err := New(w.Dyn, w.Kube, testConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+@@ -225,3 +225,9 @@ func TestAPoolerStillUpIsNotAFence(t *testing.T) {
+ 		t.Fatalf("a pooler with instances passed the fence check: %v %s", ok, reason)
+ 	}
+ }
++
++func testConfig() Config {
++	c := DefaultConfig()
++	c.FlipNamespaces = []string{testenv.FlipNamespace}
++	return c
++}
+diff --git a/failover/failover-basic/admission/admission_test.go b/failover/failover-basic/admission/admission_test.go
+index ba25719..3b82401 100644
+--- a/failover/failover-basic/admission/admission_test.go
++++ b/failover/failover-basic/admission/admission_test.go
+@@ -150,7 +150,9 @@ func (a *apiserver) as(user, pod string) *rest.Config {
+ const deciderUser = "system:serviceaccount:bedrock-failover:bedrock-decider"
+ const deciderPod = "bedrock-decider-0"
+ const kyvernoUser = "system:serviceaccount:kyverno:kyverno-background-controller"
+-const strangerUser = "system:serviceaccount:application:grafana"
++const flipNamespace = "tenant"
++
++const strangerUser = "system:serviceaccount:observability:grafana"
+ 
+ type world struct {
+ 	t       *testing.T
+@@ -270,7 +272,7 @@ func setup(t *testing.T) *world {
+ 	for _, obj := range decode(t, []byte(clusterCRD)) {
+ 		mustApply(t, ctx, dyn, obj)
+ 	}
+-	for _, ns := range []string{"bedrock-failover", "cluster-1", "cluster-2", "cluster-3", "application"} {
++	for _, ns := range []string{"bedrock-failover", "cluster-1", "cluster-2", "cluster-3", flipNamespace} {
+ 		mustApply(t, ctx, dyn, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "v1", "kind": "Namespace", "metadata": map[string]any{"name": ns, "labels": map[string]any{"bedrockctl.com/failover-scope": "true"}}}})
+ 	}
+ 	deadline := time.Now().Add(30 * time.Second)
+@@ -319,10 +321,10 @@ func setup(t *testing.T) *world {
+ 		}
+ 	}
+ 	svc := &corev1.Service{
+-		ObjectMeta: metav1.ObjectMeta{Namespace: "application", Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
++		ObjectMeta: metav1.ObjectMeta{Namespace: flipNamespace, Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
+ 		Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, ExternalName: "cluster-1-pooler-rw.cluster-1.svc.cluster.local"},
+ 	}
+-	if _, err := kube.CoreV1().Services("application").Create(ctx, svc, metav1.CreateOptions{}); err != nil {
++	if _, err := kube.CoreV1().Services(flipNamespace).Create(ctx, svc, metav1.CreateOptions{}); err != nil {
+ 		t.Fatal(err)
+ 	}
+ 
+@@ -357,7 +359,9 @@ func setup(t *testing.T) *world {
+ 	dc := a.as(deciderUser, deciderPod)
+ 	w := &world{t: t, ctx: ctx, api: a, admin: store.New(kube, store.DefaultConfig()), kube: kube, dyn: dyn,
+ 		dKube: kubernetes.NewForConfigOrDie(dc), dDyn: dynamic.NewForConfigOrDie(dc)}
+-	w.decider = act.New(w.dDyn, w.dKube, act.DefaultConfig())
++	ac := act.DefaultConfig()
++	ac.FlipNamespaces = []string{flipNamespace}
++	w.decider = act.New(w.dDyn, w.dKube, ac)
+ 
+ 	deadline = time.Now().Add(30 * time.Second)
+ 	for {
+@@ -436,7 +440,7 @@ func (w *world) flip(host string, epoch int64) error {
+ 		},
+ 		"spec": map[string]any{"externalName": host},
+ 	})
+-	_, err := w.dKube.CoreV1().Services("application").Patch(w.ctx, "postgres-rw", types.MergePatchType, b, metav1.PatchOptions{})
++	_, err := w.dKube.CoreV1().Services(flipNamespace).Patch(w.ctx, "postgres-rw", types.MergePatchType, b, metav1.PatchOptions{})
+ 	return err
+ }
+ 
+@@ -579,7 +583,7 @@ func TestAdmissionAgainstARealAPIServer(t *testing.T) {
+ 		allowed(t, "repoint the delayed follower", w.patchCluster("cluster-3", 1, map[string]any{"spec": map[string]any{"replica": map[string]any{"source": "cluster-2"}}}))
+ 		allowed(t, "promote", w.decider.Promote(w.ctx, "cluster-2/cluster-2", 1))
+ 		allowed(t, "flip", w.flip(host2, 1))
+-		svc, err := w.kube.CoreV1().Services("application").Get(w.ctx, "postgres-rw", metav1.GetOptions{})
++		svc, err := w.kube.CoreV1().Services(flipNamespace).Get(w.ctx, "postgres-rw", metav1.GetOptions{})
+ 		if err != nil || svc.Spec.ExternalName != host2 {
+ 			t.Fatalf("postgres-rw %v %v", svc.Spec.ExternalName, err)
+ 		}
+diff --git a/failover/failover-basic/decider/decider_test.go b/failover/failover-basic/decider/decider_test.go
+index 8c5a856..32e93c6 100644
+--- a/failover/failover-basic/decider/decider_test.go
++++ b/failover/failover-basic/decider/decider_test.go
+@@ -103,7 +103,9 @@ func newLab(t *testing.T) *lab {
+ func (l *lab) decider(identity string) *Decider {
+ 	cfg := DefaultConfig()
+ 	cfg.Identity = identity
+-	a := act.New(l.w.Dyn, l.w.Kube, act.DefaultConfig())
++	ac := act.DefaultConfig()
++	ac.FlipNamespaces = []string{testenv.FlipNamespace}
++	a := act.New(l.w.Dyn, l.w.Kube, ac)
+ 	d, err := New(l.w.Dyn, l.w.Kube, a.Config().Discovery, l.st, a, cfg, func() bool { return l.leader }, l.m, slog.New(slog.NewTextHandler(io.Discard, nil)))
+ 	if err != nil {
+ 		l.t.Fatal(err)
+@@ -217,7 +219,7 @@ func TestFullFailoverInOrder(t *testing.T) {
+ 	if src != "cluster-2" {
+ 		t.Fatalf("cluster-3 follows %q", src)
+ 	}
+-	svc, err := l.w.Kube.CoreV1().Services("application").Get(context.Background(), "postgres-rw", metav1.GetOptions{})
++	svc, err := l.w.Kube.CoreV1().Services(testenv.FlipNamespace).Get(context.Background(), "postgres-rw", metav1.GetOptions{})
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+diff --git a/failover/failover-basic/testenv/testenv.go b/failover/failover-basic/testenv/testenv.go
+index df88e85..ba8f6c5 100644
+--- a/failover/failover-basic/testenv/testenv.go
++++ b/failover/failover-basic/testenv/testenv.go
+@@ -25,6 +25,8 @@ var (
+ 
+ const Namespace = "bedrock-failover"
+ 
++const FlipNamespace = "tenant"
++
+ type World struct {
+ 	Dyn  *dynfake.FakeDynamicClient
+ 	Kube *kubefake.Clientset
+@@ -128,9 +130,9 @@ func New() *World {
+ 		Instance("cluster-1", 1, "n1"), Instance("cluster-1", 2, "n2"),
+ 		Instance("cluster-2", 1, "n3"), Instance("cluster-2", 2, "n4"),
+ 		Instance("cluster-3", 1, "n4"), Instance("cluster-3", 2, "n5"),
+-		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "application"}},
++		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: FlipNamespace}},
+ 		&corev1.Service{
+-			ObjectMeta: metav1.ObjectMeta{Namespace: "application", Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
++			ObjectMeta: metav1.ObjectMeta{Namespace: FlipNamespace, Name: "postgres-rw", Labels: map[string]string{"bedrockctl.com/points-at": "cluster-1"}},
+ 			Spec:       corev1.ServiceSpec{Type: corev1.ServiceTypeExternalName, ExternalName: "cluster-1-pooler-rw.cluster-1.svc.cluster.local"},
+ 		},
+ 	)
+diff --git a/tenant-workload/bootstrap/bedrock-bootstrap.yml b/tenant-workload/bootstrap/bedrock-bootstrap.yml
+index 8ee43b8..0258817 100644
+--- a/tenant-workload/bootstrap/bedrock-bootstrap.yml
++++ b/tenant-workload/bootstrap/bedrock-bootstrap.yml
+@@ -811,7 +811,7 @@
+           role nats nats 'path "apps/data/nats/server" {\n  capabilities = ["read"]\n}\n'
+           role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+           role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+-          role bedrock-app application 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
++          role bedrock-app observability 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
+           role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\npath "pki_failover/issue/bedrock-observer" {\n  capabilities = ["update"]\n  allowed_parameters = {\n    "common_name" = ["bedrock-observer"]\n  }\n}\npath "pki_failover/cert/ca" {\n  capabilities = ["read"]\n}\n'
+           role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
+           role bedrock-beatstore bedrock-failover 'path "apps/data/failover/beatstore" {\n  capabilities = ["read"]\n}\n'
+diff --git a/tenant-workload/kyverno/admission/disallow-latest-tag.yaml b/tenant-workload/kyverno/admission/disallow-latest-tag.yaml
+index 66c3b4f..6acbade 100644
+--- a/tenant-workload/kyverno/admission/disallow-latest-tag.yaml
++++ b/tenant-workload/kyverno/admission/disallow-latest-tag.yaml
+@@ -17,7 +17,6 @@ spec:
+         - key: kubernetes.io/metadata.name
+           operator: In
+           values:
+-            - application
+             - observability
+             - node-agents
+     resourceRules:
+diff --git a/tenant-workload/kyverno/admission/registry-allowlist.yaml b/tenant-workload/kyverno/admission/registry-allowlist.yaml
+index ead3bb6..78eea1c 100644
+--- a/tenant-workload/kyverno/admission/registry-allowlist.yaml
++++ b/tenant-workload/kyverno/admission/registry-allowlist.yaml
+@@ -17,7 +17,6 @@ spec:
+         - key: kubernetes.io/metadata.name
+           operator: In
+           values:
+-            - application
+             - observability
+             - node-agents
+             - reloader
+diff --git a/tenant-workload/kyverno/admission/resource-limits.yaml b/tenant-workload/kyverno/admission/resource-limits.yaml
+index c80372a..509a088 100644
+--- a/tenant-workload/kyverno/admission/resource-limits.yaml
++++ b/tenant-workload/kyverno/admission/resource-limits.yaml
+@@ -17,7 +17,6 @@ spec:
+         - key: kubernetes.io/metadata.name
+           operator: In
+           values:
+-            - application
+             - observability
+             - node-agents
+     resourceRules:
+diff --git a/tenant-workload/kyverno/admission/run-nonroot.yaml b/tenant-workload/kyverno/admission/run-nonroot.yaml
+index 62a6a43..6c131e4 100644
+--- a/tenant-workload/kyverno/admission/run-nonroot.yaml
++++ b/tenant-workload/kyverno/admission/run-nonroot.yaml
+@@ -15,7 +15,6 @@ spec:
+         - key: kubernetes.io/metadata.name
+           operator: In
+           values:
+-            - application
+             - observability
+     resourceRules:
+       - apiGroups: [""]
+diff --git a/tenant-workload/observability/alerting/alert-rules.yaml b/tenant-workload/observability/alerting/alert-rules.yaml
+index de21804..4704e3b 100644
+--- a/tenant-workload/observability/alerting/alert-rules.yaml
++++ b/tenant-workload/observability/alerting/alert-rules.yaml
+@@ -250,7 +250,7 @@ spec:
+             severity: critical
+           annotations:
+             summary: "kyverno admission controller is down"
+-            description: "no ready replicas: pods in observability, application and node-agents, and pods using reserved priority classes, cannot be admitted until it returns."
++            description: "no ready replicas: pods in observability and node-agents, and pods using reserved priority classes, cannot be admitted until it returns."
+     - name: meta.rules
+       rules:
+         - alert: Watchdog

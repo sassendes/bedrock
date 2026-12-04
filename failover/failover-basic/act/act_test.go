@@ -15,7 +15,7 @@ import (
 
 func TestRepointNeedsAPreparedEntry(t *testing.T) {
 	w := testenv.New()
-	a := New(w.Dyn, w.Kube, DefaultConfig())
+	a := New(w.Dyn, w.Kube, testConfig())
 	ok, msg, err := a.Repoint(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1)
 	if err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestRepointNeedsAPreparedEntry(t *testing.T) {
 
 func TestRepointIsIdempotent(t *testing.T) {
 	w := testenv.New()
-	a := New(w.Dyn, w.Kube, DefaultConfig())
+	a := New(w.Dyn, w.Kube, testConfig())
 	for i := 0; i < 2; i++ {
 		ok, _, err := a.Repoint(context.Background(), "cluster-3/cluster-3", "cluster-2/cluster-2", 1)
 		if err != nil || !ok {
@@ -49,7 +49,7 @@ func TestStableHostFallsBackToThePrimaryService(t *testing.T) {
 	if err := w.Dyn.Resource(testenv.Poolers).Namespace("cluster-2").Delete(context.Background(), "cluster-2-pooler-rw", metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(w.Dyn, w.Kube, DefaultConfig()).StableHost(context.Background(), "cluster-2/cluster-2")
+	h, err := New(w.Dyn, w.Kube, testConfig()).StableHost(context.Background(), "cluster-2/cluster-2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestStableHostFallsBackToThePrimaryService(t *testing.T) {
 
 func TestFlipRefusesWhenNothingIsLabelled(t *testing.T) {
 	w := testenv.New()
-	if _, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1); err == nil {
+	if _, err := New(w.Dyn, w.Kube, testConfig()).Flip(context.Background(), "cluster-2/cluster-2", "cluster-3/cluster-3", 1); err == nil {
 		t.Fatal("flip with no labelled service succeeded")
 	}
 }
@@ -68,7 +68,7 @@ func TestFlipRefusesWhenNothingIsLabelled(t *testing.T) {
 func TestFlipIsSafeToRepeat(t *testing.T) {
 	w := testenv.New()
 	ctx := context.Background()
-	a := New(w.Dyn, w.Kube, DefaultConfig())
+	a := New(w.Dyn, w.Kube, testConfig())
 	first, err := a.Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 7)
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestTerminatingPodIsNotAFence(t *testing.T) {
 	if err := w.Kube.CoreV1().Pods("cluster-1").Delete(ctx, "cluster-1-2", metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	ok, reason, err := New(w.Dyn, w.Kube, DefaultConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
+	ok, reason, err := New(w.Dyn, w.Kube, testConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestTerminatingPodIsNotAFence(t *testing.T) {
 
 func TestPromotedNeedsHealthy(t *testing.T) {
 	w := testenv.New()
-	a := New(w.Dyn, w.Kube, DefaultConfig())
+	a := New(w.Dyn, w.Kube, testConfig())
 	ctx := context.Background()
 	if ok, _, _ := a.Promoted(ctx, "cluster-2/cluster-2"); ok {
 		t.Fatal("a replica counted as promoted")
@@ -139,11 +139,11 @@ func TestFlipOnlyTouchesTheConfiguredNamespaces(t *testing.T) {
 	if _, err := w.Kube.CoreV1().Services("someone-else").Create(ctx, stray, metav1.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	flipped, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
+	flipped, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(flipped) != 1 || !strings.HasPrefix(flipped[0], "application/postgres-rw") {
+	if len(flipped) != 1 || !strings.HasPrefix(flipped[0], testenv.FlipNamespace+"/postgres-rw") {
 		t.Fatalf("flipped %v", flipped)
 	}
 	got, err := w.Kube.CoreV1().Services("someone-else").Get(ctx, "postgres-rw", metav1.GetOptions{})
@@ -158,10 +158,10 @@ func TestFlipOnlyTouchesTheConfiguredNamespaces(t *testing.T) {
 func TestFlipWithNoFlipNamespaceMovesNothing(t *testing.T) {
 	w := testenv.New()
 	ctx := context.Background()
-	if err := w.Kube.CoreV1().Namespaces().Delete(ctx, "application", metav1.DeleteOptions{}); err != nil {
+	if err := w.Kube.CoreV1().Namespaces().Delete(ctx, testenv.FlipNamespace, metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	flipped, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
+	flipped, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,10 +173,10 @@ func TestFlipWithNoFlipNamespaceMovesNothing(t *testing.T) {
 func TestFlipWithNoServiceInAnExistingNamespaceFails(t *testing.T) {
 	w := testenv.New()
 	ctx := context.Background()
-	if err := w.Kube.CoreV1().Services("application").Delete(ctx, "postgres-rw", metav1.DeleteOptions{}); err != nil {
+	if err := w.Kube.CoreV1().Services(testenv.FlipNamespace).Delete(ctx, "postgres-rw", metav1.DeleteOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(w.Dyn, w.Kube, DefaultConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1); err == nil {
+	if _, err := New(w.Dyn, w.Kube, testConfig()).Flip(ctx, "cluster-1/cluster-1", "cluster-2/cluster-2", 1); err == nil {
 		t.Fatal("flip with the namespace present and no service passed")
 	}
 }
@@ -184,7 +184,7 @@ func TestFlipWithNoServiceInAnExistingNamespaceFails(t *testing.T) {
 func TestFenceScalesOnlyItsOwnPoolersToZero(t *testing.T) {
 	w := testenv.New()
 	ctx := context.Background()
-	a := New(w.Dyn, w.Kube, DefaultConfig())
+	a := New(w.Dyn, w.Kube, testConfig())
 	for i := 0; i < 2; i++ {
 		if err := a.Fence(ctx, "cluster-1/cluster-1", 4); err != nil {
 			t.Fatal(err)
@@ -217,11 +217,17 @@ func TestAPoolerStillUpIsNotAFence(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ok, reason, err := New(w.Dyn, w.Kube, DefaultConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
+	ok, reason, err := New(w.Dyn, w.Kube, testConfig()).VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ok || !strings.Contains(reason, "cluster-1-pooler-rw") {
 		t.Fatalf("a pooler with instances passed the fence check: %v %s", ok, reason)
 	}
+}
+
+func testConfig() Config {
+	c := DefaultConfig()
+	c.FlipNamespaces = []string{testenv.FlipNamespace}
+	return c
 }

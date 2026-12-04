@@ -8,7 +8,6 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
 | Namespace | Holds | Pod Security | Same-namespace traffic |
 |---|---|---|---|
 | `observability` | Prometheus, Alertmanager, Grafana, Loki, Tempo, OpenCost, kube-state-metrics, blackbox exporter | restricted | Per component only |
-| `application` | Created with the first tenant app. Holds the apps, the `postgres-rw` service and the `bedrock-app` service account | restricted | None |
 | `node-agents` | Alloy, node-exporter | privileged | None |
 | `cluster-1` | Primary PostgreSQL cluster and its pooler | restricted | Allowed |
 | `cluster-2` | Live replica cluster and its pooler | restricted | Allowed |
@@ -28,7 +27,7 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
 | `kafka` | Strimzi and Kafka, when enabled | restricted | Allowed |
 | `kube-system` | RKE2 components, Cilium, CoreDNS | set by RKE2 | Allowed |
 
-Default service accounts in every namespace have `automountServiceAccountToken: false`. Tenant apps run in `application` and never next to the monitoring stack.
+Default service accounts in every namespace have `automountServiceAccountToken: false`.
 
 ## Namespace labels
 

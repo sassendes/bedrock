@@ -17,7 +17,6 @@ spec:
         - key: kubernetes.io/metadata.name
           operator: In
           values:
-            - application
             - observability
             - node-agents
             - reloader

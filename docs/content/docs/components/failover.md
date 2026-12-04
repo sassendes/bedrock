@@ -194,7 +194,7 @@ The decider has the permissions to fence and promote. Admission decides when it 
 | `bedrock-failover-pods` | A pod in `bedrock-failover` runs only the `bedrock-failover` image pinned by digest, with cpu and memory limits. This lives in the API server and not in Kyverno, so the controller's pods can always be recreated even while Kyverno is down |
 | `bedrock-checker-halt` | While the checker holds any primary, every decider write to clusters, pods and Services is refused |
 
-The policies that read an object deny everything they match when the object is missing. That is why `admission.yaml` creates those objects first, why their deletion is refused, and why the policies only match namespaces labelled `bedrockctl.com/failover-scope: "true"`: `cluster-1`, `cluster-2`, `cluster-3`, `application` and `bedrock-failover`. To remove the controller, delete the policies and their bindings before the namespace.
+The policies that read an object deny everything they match when the object is missing. That is why `admission.yaml` creates those objects first, why their deletion is refused, and why the policies only match namespaces labelled `bedrockctl.com/failover-scope: "true"`: `cluster-1`, `cluster-2`, `cluster-3` and `bedrock-failover`. To remove the controller, delete the policies and their bindings before the namespace.
 
 ## The checker
 
@@ -281,7 +281,7 @@ Every value is a flag on the binary. The defaults are the values in use.
 | `-promote-timeout` | decider | 5m | How long to wait for the promoted cluster to be healthy |
 | `-round-stale` | decider, checker | 15s | The verifier counts as stalled after this |
 | `-observers-per-node` | decider, verifier, checker | 2 | Observers folded into one node vote |
-| `-flip-namespaces` | decider | application | The only namespaces whose `ExternalName` Services are repointed |
+| `-flip-namespaces` | decider | none | The only namespaces whose `ExternalName` Services are repointed. A namespace that does not exist is skipped |
 
 ## Pausing failover
 

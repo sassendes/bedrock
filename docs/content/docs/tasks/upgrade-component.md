@@ -28,7 +28,7 @@ Every image in the repository is pinned by tag and digest, and every bundle the 
    image: grafana/loki:<new tag>@sha256:<digest>
    ```
 
-3. Check that the registry is allowed. Images in `observability`, `application`, `node-agents` and `reloader` must come from a publisher in the [registry allowlist]({{< relref "image-publishers" >}}). A new version from the same publisher is already allowed.
+3. Check that the registry is allowed. Images in `observability`, `node-agents` and `reloader` must come from a publisher in the [registry allowlist]({{< relref "image-publishers" >}}). A new version from the same publisher is already allowed.
 
 4. Apply the file and wait for the rollout:
 
