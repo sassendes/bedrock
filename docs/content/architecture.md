@@ -40,7 +40,7 @@ layers:
       - name: "Failover controller"
         does: "bedrock's own controller. Observers vote with signed proof and a verifier checks four witnesses before anything moves."
         why: "Timeouts promote on a guess. A network blip can look like a dead primary and two primaries means data that never merges back."
-        fails: "Measured at 66 seconds with 0 bytes lost when cluster-1 was killed."
+        fails: "Measured at 57 seconds with 0 bytes lost when cluster-1 was killed."
       - name: "Backups"
         does: "Write ahead logs stream to object storage and base backups run every six hours. Kept for 30 days."
         why: "Restore any second of the last 30 days into a new cluster beside the running one."

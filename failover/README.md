@@ -18,7 +18,7 @@ CNPG handles failover inside a cluster. This moves a tenant's database to anothe
 
 ## [failover-basic](failover-basic)
 
-Postgres commits a signed proof of life every round. Observers on every node check for it and vote. When a majority agrees the primary is gone, the decider fences it and promotes the live replica. Admission checks every write the decider makes. Tested live with RPO 0 and RTO 66 s.
+Postgres commits a signed proof of life every round. Observers on every node check for it and vote. When a majority agrees the primary is gone, the decider fences it and promotes the live replica. Admission checks every write the decider makes. Tested live with RPO 0 and RTO 57 s.
 
 ## [failover-full](failover-full)
 

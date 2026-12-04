@@ -64,7 +64,7 @@ flowchart TB
 | Databases | CloudNativePG: primary with synchronous replication, live replica, delayed replica, poolers, WAL and base backups to Garage |
 | Secrets | OpenBao: three pods on Raft, initialized and unsealed by bootstrap. Pods receive secrets as in-memory files through the Secrets Store CSI driver. Application database password rotates daily |
 | Observability | Prometheus, Alertmanager, Loki, Tempo, Alloy, Grafana, InfluxDB, OpenCost, blackbox |
-| Failover | Bedrock's own failover in two versions. failover-basic is model checked with TLA+ and tested live: 66 seconds, 0 bytes lost. failover-full adds the beatstore and a verified court |
+| Failover | Bedrock's own failover in two versions. failover-basic is model checked with TLA+ and tested live: 57 seconds, 0 bytes lost. failover-full adds the beatstore and a verified court |
 | Runtime | Falco, Reloader |
 | Event buses (optional) | NATS JetStream, Valkey with Sentinel, Kafka on Strimzi |
 
@@ -106,9 +106,9 @@ Bedrock ships its own PostgreSQL failover in two versions.
 
 **failover-basic** is the original controller. It uses two observers per node and a database that proves it is alive with a signature. A separate verifier checks the proof and every action is gated by admission. Its models have been checked with TLA+ and the controller has been tested live.
 
-> **66 seconds. 0 bytes lost.**
+> **57 seconds. 0 bytes lost.**
 >
-> A whole PostgreSQL cluster was killed. Cluster-2 was promoted in 66 seconds with zero bytes lost.
+> A whole PostgreSQL cluster was killed. Cluster-2 took writes 57 seconds later with zero bytes lost.
 
 **failover-full** is failoverd and builds on everything in basic. Observers write their heartbeats to the beatstore and a clerk verifies their evidence. A judge rules on it and a bailiff verifies the verdict before the decider is allowed to act. Every stage is model checked with TLA+.
 
@@ -120,7 +120,7 @@ Both live in [`failover/`](failover/).
 tenant-workload/bootstrap/       ansible playbooks, RKE2 and Cilium config, audit policy, proof key rotation
 tenant-workload/platform/        reloader, namespaces, priority classes
 tenant-workload/netpols/         Cilium network policies, one file per namespace plus the cluster-wide default deny
-tenant-workload/kyverno/         admission policies and the database CA syncs
+tenant-workload/kyverno/         admission policies
 tenant-workload/database/        CloudNativePG clusters, poolers, backups, the add-replica templates
 tenant-workload/failover/        the failover controllers' manifests: deployment, admission, network policy, alerts
 tenant-workload/storage/         Garage, bucket initialisation, Longhorn settings
@@ -189,7 +189,7 @@ For the complete deployment walkthrough, see the [First Tenant guide](https://be
 
 The platform runs end to end on a production cluster.
 
-failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 was promoted in 66 seconds with zero bytes lost. failover-full is built with its beatstore and every stage model checked.
+failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 took writes 57 seconds later with zero bytes lost. failover-full is built with its beatstore and every stage model checked.
 
 ---
 

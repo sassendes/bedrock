@@ -14,7 +14,7 @@ description: "The files, variables and stages of the bootstrap and teardown play
 | `make redeploy` | Teardown, then deploy |
 | `make check` | Syntax check of the bootstrap playbook against the example inventory, and `make check-allowlist` |
 | `make check-allowlist` | Fails if the three registry allowlist patterns are not identical |
-| `make rotate-exchange-cert` | Signs a new exchange certificate for the observers and restarts them, see [rotate the exchange certificate]({{< relref "/docs/tasks/rotate-exchange-cert" >}}) |
+| `make rotate-openbao-cert` | Issues OpenBao a new listener certificate and swaps it in without downtime, see [rotate OpenBao's certificate]({{< relref "/docs/tasks/rotate-openbao-cert" >}}) |
 | `make rotate-proof-key` | Rotates the failover controller's proof key with an overlap, no downtime |
 | `make rotate-grafana-password` | Sets a new Grafana admin password in Grafana, OpenBao and on the controller, no restart, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
 | `make add-replica REPLICA=<name>` | Adds a live replica behind the current primary, see [add a live replica]({{< relref "/docs/tasks/add-replica" >}}) |
@@ -41,7 +41,7 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | `kafka_enabled` | `false` | Deploy Strimzi and Kafka |
 | `kubeconfig` | `~/.bedrock/kubeconfig` | Where the admin kubeconfig is written on the controller |
 | `failover_enabled` | `true` | Deploy the failover controller |
-| `failover_dir` | `~/.bedrock/failover` | Where the proof keys and the exchange certificates are kept on the controller |
+| `failover_dir` | `~/.bedrock/failover` | Where the proof keys are kept on the controller |
 
 ## Stages
 
@@ -56,12 +56,12 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | 7 | Longhorn, with its RBAC rewritten without wildcards |
 | 8 | CloudNativePG operator and prometheus-operator |
 | 9 | Longhorn encryption key and storage classes, then OpenBao: three pods on raft, initialized with 5 key shares and a threshold of 3, and unsealed. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |
-| 10 | cluster-1, the failover functions and the proof key loaded into it, the observer password set from OpenBao, the `openbao` and `bedrock_app` roles handed to OpenBao's database engine, its first backup, the certificate sync, then cluster-2 and cluster-3 |
+| 10 | cluster-1, the failover functions and the proof key loaded into it, the observer password set from OpenBao, the `openbao` and `bedrock_app` roles handed to OpenBao's database engine, its first backup, then cluster-2 and cluster-3 |
 | 11 | Poolers, scheduled backups and disruption budgets |
 | 12 | Event buses, if enabled |
 | 13 | Loki, Alloy, Tempo, Prometheus and exporters, alerting, Grafana, OpenCost, Falco, Reloader, dashboards |
 | 14 | Token automount turned off on every default service account |
-| 15 | The failover controller: its namespace, admission policies, the database CA sync, proof key, exchange certificates, then the workloads and their alerts |
+| 15 | The failover controller: its namespace, admission policies, proof key, then the workloads and their alerts |
 | 16 | Network policies, then a check that every namespace running pods has one |
 
 ## Files the bootstrap writes on the nodes
@@ -86,4 +86,4 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | `~/.bedrock/valkey-password` | Valkey's password, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/nats-route-password`, `nats-sys-password`, `nats-app-password` | NATS passwords, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/garage-rpc-secret`, `garage-admin-token` | Garage's RPC secret and admin token, also stored in OpenBao, mode 0600 |
-| `~/.bedrock/failover/` | The failover controller's proof keys and exchange certificates |
+| `~/.bedrock/failover/` | The failover controller's proof keys |

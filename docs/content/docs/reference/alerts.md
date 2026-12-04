@@ -97,8 +97,8 @@ These live in `tenant-workload/failover/failover-basic/monitoring.yaml`.
 | `BedrockFallbackDatabaseDown` | critical | immediately | The normal path is broken and the checker sees the database down |
 | `BedrockFailoverLostWrites` | warning | immediately | A failover promoted a replica that was behind the last signed write. The signed position includes the observers' own heartbeat writes, so a few bytes after a hard crash are usually heartbeats |
 | `BedrockFailoverLostWritesLarge` | critical | immediately | The gap is over 64 KiB, more than heartbeats alone can explain, or it is unknown (-1) |
-| `BedrockExchangeCertExpiring` | warning | 1h | The observers' exchange certificate expires within 30 days |
-| `BedrockExchangeCertExpiryCritical` | critical | 10m | It expires within 7 days |
+| `BedrockExchangeCertExpiring` | warning | 30m | The observers' exchange certificate expires within 48 hours. It lives 72 hours and the CSI driver renews it, so this means renewal stopped |
+| `BedrockExchangeCertExpiryCritical` | critical | 10m | It expires within 12 hours |
 | `BedrockPrimaryNotWriting` | critical | immediately | Every observer has seen the primary answer without committing a write for over two minutes |
 | `BedrockFailoverClaimStuck` | critical | 10m | A failover has been open for ten minutes |
 | `BedrockDeciderNoLeader` | critical | 1m | The deciders do not have exactly one leader |

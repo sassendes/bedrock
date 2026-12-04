@@ -33,7 +33,7 @@ Each part has its own service account. The observers, the verifier and the check
 
 ## Proof of life
 
-Every observer connects to the primary as `bedrock_observer` over TLS, verifying the cluster's CA, and runs two statements:
+Every observer connects to the primary as `bedrock_observer` over TLS, verifying the server certificate against OpenBao's `pki_db` intermediate, and runs two statements:
 
 1. It writes its heartbeat row with a nonce and reads it back. The write must commit.
 2. Only after the commit, it calls `bedrock.bedrock_prove(challenge, observer)`. Postgres returns an HMAC-SHA256 over the key id, the challenge, the observer, the instance, the system identifier, the timeline, the WAL position, whether it is in recovery and the time.
@@ -89,7 +89,7 @@ For each primary, the verifier counts the node votes and asks four witnesses:
 | Witness | Says dead when | Says alive when | Silent when |
 |---|---|---|---|
 | Replicas | Every replica cluster (cluster-2, cluster-3) reports its stream from the primary gone or older than 10 seconds. The dead cluster's own standbys are never asked: a live one means CloudNativePG promotes it, a dead one died with the cluster | Any of them streams | None can be reached |
-| Instance manager | `/readyz` on port 8000 answers anything but 200, over TLS checked against the cluster's CA | `/readyz` answers 200 | It cannot be reached |
+| Instance manager | `/readyz` on port 8000 answers anything but 200, over TLS checked against the `pki_db` intermediate | `/readyz` answers 200 | It cannot be reached |
 | Kubelet | The postgres container is terminated, waiting or not Ready, read from the pod status in the API | The container is running and Ready | The node is not Ready, so its report is stale |
 | API | CloudNativePG recorded the instance as not primary | It recorded it as primary | Nothing is recorded |
 
@@ -108,7 +108,7 @@ If two different instances sign as primary in two consecutive rounds, the verifi
 
 ## Deciding to act
 
-Every database cluster declares its role with the label `bedrockctl.com/db-role`: `primary`, `live` or `delayed`. A cluster labelled `unmanaged`, such as a point in time restore, is skipped entirely: it is never watched and never reported as a problem. The controller works the role out from the spec as well (`spec.replica.enabled` false is a primary, a replica with `minApplyDelay` is delayed, any other replica is live) and the two must agree. A cluster with no label, or one whose label contradicts its spec, is refused and paged, and a refused primary takes its whole family out of every decision. A relabel by hand can therefore never get a delayed replica promoted. A promotion sets the label to `primary` in the same write that ends replica mode.
+Every database cluster declares its role with the label `bedrockctl.com/db-role`: `primary`, `live` or `delayed`. A cluster labelled `unmanaged`, such as a point in time restore, is skipped entirely: it is never watched and never reported as a problem. The controller works the role out from the spec as well (`spec.replica.enabled` false is a primary, a replica with `minApplyDelay` is delayed, any other replica is live) and the two must agree. A cluster with no label, or one whose label contradicts its spec, is refused and paged, and a refused primary takes its whole family out of every decision. A relabel by hand can therefore never get a delayed replica promoted. A promotion sets the label to `primary` in the same write that ends replica mode. The fence sets the old primary's label to `fenced` in the same write as the fence annotations, so nothing that selects the primary by label finds the dead cluster. `fenced` is valid only on a cluster whose spec is a primary. A cluster labelled `fenced` without the fence annotations, such as one unfenced by hand, is paged and never acted on.
 
 The leading decider ticks every second. A primary becomes suspect when a majority of eligible nodes vote down and no node votes up. It is declared dead after it stays suspect for:
 
@@ -143,11 +143,11 @@ The decider opens a run by writing `claim-<namespace>.<name>`. Writing it is a c
 | Step | The decider | It moves on when |
 |---|---|---|
 | Claimed | Waits for the verifier's approval | The approval is valid for this epoch and instance, and the verifier is still closing rounds. The step is saved as Fencing before cluster-1 is touched |
-| Fencing | Sets `cnpg.io/reconciliationLoop: disabled` and `cnpg.io/hibernation: "on"` on cluster-1, deletes its instance pods and scales its poolers to 0 | No instance pod exists, every pooler of cluster-1 is at 0 instances and every node that ran an instance has been Ready without a break since before the claim |
+| Fencing | Sets `cnpg.io/reconciliationLoop: disabled`, `cnpg.io/hibernation: "on"` and `bedrockctl.com/db-role: fenced` on cluster-1 in one write, deletes its instance pods and scales its poolers to 0 | No instance pod exists, every pooler of cluster-1 is at 0 instances and every node that ran an instance has been Ready without a break since before the claim |
 | Fenced | Checks the fence again, then sets `spec.replica.enabled: false` on cluster-2 | The fence still holds and the patch is applied |
 | Promoting | Waits for cluster-2 | cluster-2 is healthy, or after 5 minutes with a page, since cluster-1 is fenced |
 | Promoted | Points every follower's `spec.replica.source` at cluster-2 | Done for every follower, each one that cannot be moved is paged |
-| Repointed | Points every `ExternalName` Service labelled `bedrockctl.com/points-at` at cluster-2's pooler | Done. A retry after a crash counts the Services this run already moved, recognised by the new label, the approved host and this epoch |
+| Repointed | Points every `ExternalName` Service labelled `bedrockctl.com/points-at` in the `-flip-namespaces` at cluster-2's pooler | Done. A flip namespace that does not exist is skipped, so with none the step passes at once. A namespace that exists with no labelled Service fails the step and pages. A retry after a crash counts the Services this run already moved, recognised by the new label, the approved host and this epoch |
 | Flipped | Closes the claim | |
 
 The poolers go to 0 so nothing can reach cluster-1 if someone removes the fence by hand later. A client that connects to `cluster-1-pooler-rw` directly instead of `postgres-rw` finds no pgbouncer. They are scaled and never deleted, so a rejoin only scales them back.
@@ -188,9 +188,9 @@ The decider has the permissions to fence and promote. Admission decides when it 
 |---|---|
 | `bedrock-failover-params-stay` | Nobody deletes the Lease, `bedrock-approvals` or `bedrock-checker`, because the policies below read them |
 | `bedrock-vote-owner` | An observer writes only `vote-<its node>-<its slot>`, with matching `node` and `slot` inside, and never deletes |
-| `bedrock-court-writers` | Only the verifier writes `bedrock-round` and `bedrock-approvals`, only the checker writes `bedrock-checker`, only an observer writes `vote-*`, only the decider writes `claim-*`, only Kyverno's background controller writes `db-ca-*`, and none of them writes anything else here |
+| `bedrock-court-writers` | Only the verifier writes `bedrock-round` and `bedrock-approvals`, only the checker writes `bedrock-checker`, only an observer writes `vote-*`, only the decider writes `claim-*`, Kyverno writes nothing here, and none of them writes anything else here |
 | `bedrock-decider-holds-lease` | A decider write comes from the pod that holds the Lease, and its only ConfigMaps are claims |
-| `bedrock-decider-approved` | A cluster or Service write carries an epoch with a valid approval. A cluster write changes `spec.replica.enabled` and `spec.replica.source` and nothing else, and never turns a cluster into a replica. Only the cluster an approval names in `.candidate` is promoted. Only the approved target whose current primary is the approved instance is fenced. Only a follower is repointed. The only label a decider changes is `bedrockctl.com/db-role`, only to `primary`, and only in the write that promotes; a promotion that does not set it is refused. `postgres-rw` may only point at the approval's `.host`, which must end in `.svc.cluster.local`. A missing key denies. A pod delete targets an instance pod of a cluster with a valid approval. A pooler write only scales a pooler of the approved dead primary to 0 and changes nothing else in it |
+| `bedrock-decider-approved` | A cluster or Service write carries an epoch with a valid approval. A cluster write changes `spec.replica.enabled` and `spec.replica.source` and nothing else, and never turns a cluster into a replica. Only the cluster an approval names in `.candidate` is promoted. Only the approved target whose current primary is the approved instance is fenced. Only a follower is repointed. The only label a decider changes is `bedrockctl.com/db-role`: to `primary` only in the write that promotes, and to `fenced` only in the write that fences. A promotion that does not set `primary` is refused, and so is a write that changes the label alone. `postgres-rw` may only point at the approval's `.host`, which must end in `.svc.cluster.local`. A missing key denies. A pod delete targets an instance pod of a cluster with a valid approval. A pooler write only scales a pooler of the approved dead primary to 0 and changes nothing else in it |
 | `bedrock-failover-pods` | A pod in `bedrock-failover` runs only the `bedrock-failover` image pinned by digest, with cpu and memory limits. This lives in the API server and not in Kyverno, so the controller's pods can always be recreated even while Kyverno is down |
 | `bedrock-checker-halt` | While the checker holds any primary, every decider write to clusters, pods and Services is refused |
 
@@ -228,7 +228,6 @@ A primary that answers but cannot commit is not proven dead: the replicas, the i
 | `bedrock-approvals` | ConfigMap | Verifier | One slot per primary: state, epoch, round and the approved instance |
 | `bedrock-checker` | ConfigMap | Checker | One halt flag per primary |
 | `claim-<namespace>.<name>` | ConfigMap | Leading decider | One run: epoch, step, instance, candidate, followers, nodes, timings, notes |
-| `db-ca-<cluster>` | ConfigMap | Kyverno | The `ca.crt` of every database cluster, copied out of each namespace labelled `bedrockctl.com/database: "true"`. Observers, the verifier and the checker list them by the label `bedrockctl.com/db-ca` every 30 seconds, so a cluster added later is trusted without editing any volume. The CA keys are never copied |
 | `bedrock-decider` | Lease | Deciders | Which decider leads |
 
 ## Secrets
@@ -237,7 +236,8 @@ A primary that answers but cannot commit is not proven dead: the replicas, the i
 |---|---|---|
 | `apps/failover/observer` in OpenBao | Observers, verifier | Mounted through the SecretProviderClasses `bedrock-observer-pg` and `bedrock-verifier-pg` (`tenant-workload/failover/failover-basic/openbao-secrets.yaml`) |
 | `bedrock-proof-keys` | Verifier | Created by the bootstrap from `~/.bedrock/failover/proof-keys` on the controller machine |
-| `bedrock-observer-exchange` | Observers | Created by the bootstrap from a CA and certificate generated once in `~/.bedrock/failover/exchange` |
+| `bedrock-observer-exchange` | Observers | A SecretProviderClass that issues a 72 hour certificate from OpenBao's `pki_failover` intermediate and mounts it with the intermediate's CA. The CSI driver renews it and the observer reloads it from disk without a restart |
+| `bedrock-db-ca` | Observers, verifier, checker | A SecretProviderClass that mounts `pki_db/cert/ca` at `/etc/bedrock/db-ca` (`-ca-dir`). Every database cluster's certificates come from that intermediate, so a cluster added later is trusted with no change here. Only the intermediate is trusted, so a certificate from another intermediate under the same root is refused |
 
 The proof key is generated once on the controller machine and never leaves it except into postgres and the verifier. To replace it, see [rotate the proof key]({{< relref "/docs/tasks/rotate-proof-key" >}}).
 

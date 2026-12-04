@@ -48,7 +48,7 @@ A commit returns once at least one standby instance has written it. `preferred` 
 
 cluster-2 and cluster-3 start with `bootstrap.recovery` from cluster-1's backup bucket, then switch to streaming from `cluster-1-rw.cluster-1.svc` with `replica.enabled: true`. cluster-3 adds `minApplyDelay: 5m`. Because the delay is incompatible with CloudNativePG's promotion token, cluster-3 is promoted by setting `replica.enabled: false`.
 
-The replicas need cluster-1's CA and replication certificate in their own namespaces. Kyverno copies them and keeps them current (see [Kyverno]({{< relref "kyverno" >}})).
+Every cluster gets its certificates from OpenBao's `pki_db` intermediate through the Secrets Store CSI driver: a server certificate for its own 12 service names, a replication client certificate for `streaming_replica`, a pooler client certificate for `cnpg_pooler_pgbouncer` and the CA chain. They land in `<cluster>-pki-server`, `-pki-replication`, `-pki-pooler` and `-pki-ca`, which the Cluster names in `certificates`. Each namespace has its own OpenBao policy and role `db-<cluster>`, so a cluster can only ask for its own names. A small `bedrock-db-pki` Deployment keeps the mount alive so the secrets stay synced, and the `cnpg.io/reload` label makes CloudNativePG reload them when they change. Since every cluster trusts the same intermediate, a replica follows any other cluster with its own certificates and `sslmode=verify-full`, with nothing copied between namespaces.
 
 ## Poolers
 
@@ -91,9 +91,9 @@ Roles live in PostgreSQL's catalog, so they reach cluster-2 and cluster-3 throug
 
 A static role fits the CSI driver better than dynamic users. The driver reads the secret again every two minutes, and with dynamic users every read would create a new PostgreSQL user. A static role returns the current password every time.
 
-OpenBao connects with `sslmode=verify-full`, so it checks both the certificate and the host name of the server it reaches. Every cluster has its own CA, which CloudNativePG rotates on its own. Kyverno copies each cluster's `ca.crt` into a `db-ca-<cluster>` ConfigMap in `openbao` and keeps it current. A small `db-ca-bundle` sidecar in each OpenBao pod joins them into one file every minute, because the PostgreSQL driver takes a single CA file. A ValidatingAdmissionPolicy lets no workload but Kyverno write a `db-ca-*` ConfigMap in `openbao`, so nobody can slip in a CA of their own.
+OpenBao connects with `sslmode=verify-full`, so it checks both the certificate and the host name of the server it reaches. Every cluster's server certificate comes from the `pki_db` intermediate, so one CA covers them all. The bootstrap writes `pki_db/cert/ca` into the `openbao-db-ca` ConfigMap in `openbao`, and OpenBao reads it from there.
 
-The connection string is built from every namespace labelled `bedrockctl.com/database`. `make add-replica` waits for the new replica's CA in the bundle, then rewrites the connection string with the new cluster in it. OpenBao keeps the stored password when only the connection string changes.
+The connection string is built from every namespace labelled `bedrockctl.com/database`. `make add-replica` rewrites the connection string with the new cluster in it. OpenBao keeps the stored password when only the connection string changes.
 
 An application mounts the `bedrock-app-db` SecretProviderClass in `observability` with the `bedrock-app` service account. The app reads `username` and `password` from the files. It should read the files again each time it opens a connection.
 

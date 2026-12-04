@@ -13,7 +13,7 @@ description: "Where each part of a tenant lives in the repository."
 | `tenant-workload/kyverno/` | Kyverno policies and the admission controller's disruption budget |
 | `tenant-workload/netpols/` | Cilium network policies, one file per namespace, plus the cluster-wide default deny |
 | `tenant-workload/storage/` | Garage, the bucket job, Longhorn settings and storage classes |
-| `tenant-workload/database/` | The CloudNativePG clusters, poolers, scheduled backups and the certificate sync |
+| `tenant-workload/database/` | The CloudNativePG clusters, poolers, scheduled backups and `pki.yaml.j2`, which issues each cluster's certificates from OpenBao |
 | `tenant-workload/database/replica/` | Templates `make add-replica` renders for a new live replica |
 | `tenant-workload/observability/` | Prometheus and exporters, Loki and Alloy, Tempo, Grafana and dashboards, alerting, OpenCost, Falco |
 | `tenant-workload/event-buses/` | NATS, Valkey and Kafka |
