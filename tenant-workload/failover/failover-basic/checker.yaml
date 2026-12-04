@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: checker
-          image: ghcr.io/sassendes/bedrock-failover:0.5@sha256:b8ade9cb02e43f5506b2ab2ea0da185c2ff45f0e5fe74bbcd9bf083da10a5657
+          image: ghcr.io/sassendes/bedrock-failover:0.6@sha256:0e700c6bd71a50317a56644148bef9a9536ed6c5a94545939eb04801822d72de
           command: ["/checker"]
           args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
