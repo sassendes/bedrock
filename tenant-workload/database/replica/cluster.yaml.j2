@@ -11,6 +11,7 @@ spec:
       log_statement: "ddl"
     pg_hba:
       - hostnossl all all all reject
+      - hostssl postgres cnpg_pooler_pgbouncer all cert
 {% if instances | int > 1 %}
     synchronous:
       method: any
@@ -27,6 +28,11 @@ spec:
     size: {{ storage }}
     storageClass: longhorn-encrypted
   enableSuperuserAccess: false
+  certificates:
+    serverCASecret: {{ replica }}-pki-ca
+    serverTLSSecret: {{ replica }}-pki-server
+    clientCASecret: {{ replica }}-pki-ca
+    replicationTLSSecret: {{ replica }}-pki-replication
   primaryUpdateStrategy: unsupervised
   replicationSlots:
     highAvailability:
@@ -59,15 +65,15 @@ spec:
         host: {{ p.name }}-rw.{{ p.ns }}.svc
         user: streaming_replica
         dbname: app
-        sslmode: verify-ca
+        sslmode: verify-full
       sslKey:
-        name: {{ p.name }}-replication
+        name: {{ replica }}-pki-replication
         key: tls.key
       sslCert:
-        name: {{ p.name }}-replication
+        name: {{ replica }}-pki-replication
         key: tls.crt
       sslRootCert:
-        name: {{ p.name }}-ca-crt
+        name: {{ replica }}-pki-ca
         key: ca.crt
       barmanObjectStore:
         destinationPath: s3://{{ p.name }}-backups/wals
@@ -124,6 +130,9 @@ spec:
   type: rw
   pgbouncer:
     poolMode: transaction
+    authQuerySecret:
+      name: {{ replica }}-pki-pooler
+    authQuery: SELECT usename, passwd FROM public.user_search($1)
     parameters:
       max_client_conn: "1000"
       default_pool_size: "25"

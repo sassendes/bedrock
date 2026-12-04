@@ -350,7 +350,7 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: Kyverno background controller on top priority (keeps cloned secrets in sync)
+    - name: Kyverno background controller on top priority (it runs the background scans)
       tags: [kyverno]
       ansible.builtin.command: >
         kubectl -n kyverno patch deployment kyverno-background-controller --type merge
@@ -580,6 +580,33 @@
         - "{{ repo_root }}/storage/longhorn/longhorn-local.yaml"
         - "{{ repo_root }}/storage/longhorn/longhorn-encrypted.yaml"
       
+    - name: Look for OpenBao's listener certificate
+      ansible.builtin.command: kubectl -n openbao get secret openbao-tls --ignore-not-found -o name
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: bao_tls_secret
+      changed_when: false
+
+    - name: A throwaway certificate for OpenBao's first start, its key never kept, replaced from OpenBao's own pki below
+      when: bao_tls_secret.stdout | trim == ""
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        d=$(mktemp -d)
+        trap 'rm -rf "$d"' EXIT
+        cd "$d"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj /CN=bedrock-openbao-bootstrap -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=openbao.openbao.svc -keyout tls.key -out tls.csr
+        printf 'subjectAltName=DNS:openbao,DNS:openbao.openbao.svc,DNS:openbao.openbao.svc.cluster.local,DNS:openbao-0.openbao-internal.openbao.svc,DNS:openbao-1.openbao-internal.openbao.svc,DNS:openbao-2.openbao-internal.openbao.svc,DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
+        openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 -extfile leaf.ext -out tls.crt
+        kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt --from-file=tls.key --from-file=ca.crt
+        kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      no_log: true
+
     - name: Apply OpenBao
       kubernetes.core.k8s:
         kubeconfig: "{{ kubeconfig }}"
@@ -785,10 +812,12 @@
           role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
           role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
           role bedrock-app application 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
-          role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\npath "pki_failover/issue/bedrock-observer" {\n  capabilities = ["update"]\n  allowed_parameters = {\n    "common_name" = ["bedrock-observer"]\n  }\n}\npath "pki_failover/cert/ca" {\n  capabilities = ["read"]\n}\n'
           role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
           role bedrock-beatstore bedrock-failover 'path "apps/data/failover/beatstore" {\n  capabilities = ["read"]\n}\n'
           role influxdb observability 'path "apps/data/influxdb/admin" {\n  capabilities = ["read"]\n}\n'
+          printf 'path "pki_db/cert/ca" {\n  capabilities = ["read"]\n}\n' | bao policy write bedrock-db-ca - >/dev/null
+          bao write auth/kubernetes/role/bedrock-db-ca bound_service_account_names=bedrock-observer,bedrock-verifier,bedrock-checker bound_service_account_namespaces=bedrock-failover audience=openbao policies=bedrock-db-ca token_ttl=10m token_max_ttl=30m >/dev/null
           bao secrets list -format=json | grep -q '"database/"' || bao secrets enable database
           missing() { ! bao kv get -mount=apps "$1" >/dev/null 2>&1; }
           if missing grafana/admin; then printf '%s' "$gf" | bao kv put -mount=apps grafana/admin username=admin password=- >/dev/null; fi
@@ -808,6 +837,76 @@
           if missing grafana/influxdb; then printf 'apiv3_%s' "$ifx" | bao kv put -mount=apps grafana/influxdb token=- >/dev/null; fi
       no_log: true
       changed_when: false
+
+    - name: OpenBao's pki, one root and one intermediate per job (databases, failover, OpenBao itself)
+      ansible.builtin.shell: |
+        set -eu
+        printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+        BAO_SCRIPT: |
+          set -eu
+          read -r BAO_TOKEN
+          export BAO_TOKEN
+          mounted() { bao secrets list -format=json | grep -q "\"$1/\""; }
+          signed() { bao read -field=certificate "$1/cert/ca" 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; }
+          mounted pki || bao secrets enable pki >/dev/null
+          bao secrets tune -max-lease-ttl=87600h pki >/dev/null
+          bao write pki/config/urls issuing_certificates=https://openbao.openbao.svc:8200/v1/pki/ca >/dev/null
+          signed pki || bao write -field=certificate pki/root/generate/internal common_name="bedrock root" issuer_name=root key_type=ec key_bits=256 ttl=87600h >/dev/null
+          root=$(bao read -field=certificate pki/cert/ca)
+          inter() {
+            mounted "$1" || bao secrets enable -path="$1" pki >/dev/null
+            bao secrets tune -max-lease-ttl=43800h "$1" >/dev/null
+            bao write "$1/config/urls" issuing_certificates="https://openbao.openbao.svc:8200/v1/$1/ca" >/dev/null
+            if ! signed "$1"; then
+              csr=$(bao write -field=csr "$1/intermediate/generate/internal" common_name="$2" key_type=ec key_bits=256)
+              crt=$(printf '%s' "$csr" | bao write -field=certificate pki/root/sign-intermediate csr=- format=pem ttl=43800h)
+              printf '%s\n%s\n' "$crt" "$root" | bao write "$1/intermediate/set-signed" certificate=- >/dev/null
+            fi
+          }
+          inter pki_db "bedrock database ca"
+          inter pki_failover "bedrock failover ca"
+          inter pki_openbao "bedrock openbao ca"
+          bao write pki_openbao/roles/openbao \
+            allowed_domains=openbao,openbao.openbao.svc,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+            allow_bare_domains=true allow_subdomains=false allow_glob_domains=false allow_wildcard_certificates=false \
+            allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true \
+            key_type=ec key_bits=256 ttl=8760h max_ttl=8760h >/dev/null
+          bao write pki_db/roles/db-server \
+            allow_any_name=true enforce_hostnames=true allow_wildcard_certificates=false allow_localhost=false allow_ip_sans=false \
+            server_flag=true client_flag=false key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_db/roles/db-replication \
+            allowed_domains=streaming_replica allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+            allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+            key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_db/roles/db-pooler \
+            allowed_domains=cnpg_pooler_pgbouncer allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+            allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+            key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_failover/roles/bedrock-observer \
+            allowed_domains=bedrock-observer allow_bare_domains=true allow_subdomains=false allow_localhost=false allow_ip_sans=false \
+            server_flag=true client_flag=true key_type=ec key_bits=256 ttl=72h max_ttl=72h no_store=true >/dev/null
+      no_log: true
+      changed_when: false
+
+    - name: OpenBao checks postgres against the database intermediate alone, so a leaf from another intermediate never passes (public, so a ConfigMap)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        chain=$(printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao read -field=certificate pki_db/cert/ca')
+        printf '%s\n' "$chain" | grep -q 'BEGIN CERTIFICATE'
+        printf '%s\n' "$chain" | kubectl -n openbao create configmap openbao-db-ca --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+      no_log: true
+      changed_when: false
+
+    - name: OpenBao's own listener certificate
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-cert.yml"
 
     - name: Apply garage
       kubernetes.core.k8s:
@@ -852,6 +951,17 @@
         - { ns: garage, name: garage-secrets }
         - { ns: nats, name: nats-auth }
       changed_when: false
+
+    - name: Every database cluster gets its certificates from OpenBao before it starts
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
+      vars:
+        db: "{{ db_name }}"
+      loop:
+        - cluster-1
+        - cluster-2
+        - cluster-3
+      loop_control:
+        loop_var: db_name
 
     - name: Apply CNPG cluster-1 (primary)
       kubernetes.core.k8s:
@@ -913,36 +1023,9 @@
       changed_when: false
       no_log: true
 
-    - name: Kyverno may read the database cas and write their copies in openbao
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        src: "{{ repo_root }}/kyverno/generate/openbao-ca-sync-rbac.yaml"
-
-    - name: Wait for Kyverno's aggregated rights (a generating policy checks them once, when it is created)
+    - name: Every OpenBao pod holds the database intermediate it checks postgres with
       ansible.builtin.shell: |
         set -eu
-        sa=system:serviceaccount:kyverno:kyverno-background-controller
-        test "$(kubectl auth can-i list secrets --all-namespaces --as=$sa)" = yes
-        test "$(kubectl auth can-i create configmaps -n openbao --as=$sa)" = yes
-      environment:
-        KUBECONFIG: "{{ kubeconfig }}"
-      register: kyverno_rights
-      until: kyverno_rights.rc == 0
-      retries: 30
-      delay: 5
-      changed_when: false
-
-    - name: Kyverno copies every database cluster's ca into openbao
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        src: "{{ repo_root }}/kyverno/generate/openbao-ca-sync.yaml"
-
-    - name: Wait for cluster-1's ca in the bundle OpenBao checks postgres with
-      ansible.builtin.shell: |
-        set -eu
-        kubectl -n openbao get configmap db-ca-cluster-1 >/dev/null
         for pod in openbao-0 openbao-1 openbao-2; do
           kubectl -n openbao exec "$pod" -c openbao -- sh -c 'grep -q "BEGIN CERTIFICATE" /etc/bedrock/db-ca/ca.crt'
         done
@@ -1035,27 +1118,19 @@
       retries: 40
       delay: 15
 
-    - name: Apply kyverno secret sync (clones cluster-1 ca / replication into cluster-2 and cluster-3)
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        src: "{{ repo_root }}/kyverno/generate/replica-secret-sync.yaml"
-      register: secret_sync
-      until: secret_sync is succeeded
-      retries: 10
-      delay: 6
-
-    - name: Wait for the cloned secrets to land in the replica namespaces
+    - name: Wait for cluster-1's read only backup key in the replica namespaces
       kubernetes.core.k8s_info:
         kubeconfig: "{{ kubeconfig }}"
         kind: Secret
-        namespace: "{{ item.0 }}"
-        name: "{{ item.1 }}"
-      register: cloned
-      until: cloned.resources | default([]) | length > 0
+        namespace: "{{ item }}"
+        name: cluster-1-backups-ro
+      register: ro_key
+      until: ro_key.resources | default([]) | length > 0
       retries: 30
       delay: 10
-      loop: "{{ ['cluster-2', 'cluster-3'] | product(['cluster-1-ca-crt', 'cluster-1-replication', 'cluster-1-backups-ro']) | list }}"
+      loop:
+        - cluster-2
+        - cluster-3
 
     - name: Apply the live replica, cluster-2
       kubernetes.core.k8s:
@@ -1063,26 +1138,52 @@
         state: present
         src: "{{ repo_root }}/database/cluster-2.yaml"
 
-    - name: Wait for cluster-2's certificates and read only key in cluster-3, so it can follow cluster-2 after a failover
+    - name: Wait for cluster-2's read only backup key in cluster-3, so it can follow cluster-2 after a failover
       kubernetes.core.k8s_info:
         kubeconfig: "{{ kubeconfig }}"
         kind: Secret
         namespace: cluster-3
-        name: "{{ item }}"
-      register: peer_synced
-      until: peer_synced.resources | default([]) | length > 0
+        name: cluster-2-backups-ro
+      register: peer_ro_key
+      until: peer_ro_key.resources | default([]) | length > 0
       retries: 30
       delay: 10
-      loop:
-        - cluster-2-ca-crt
-        - cluster-2-replication
-        - cluster-2-backups-ro
 
     - name: Apply the delayed replica, cluster-3
       kubernetes.core.k8s:
         kubeconfig: "{{ kubeconfig }}"
         state: present
         src: "{{ repo_root }}/database/cluster-3.yaml"
+
+    - name: The poolers' login, made here since they bring their own OpenBao certificate (CNPG makes it only for certificates it signs)
+      ansible.builtin.shell: |
+        set -eu
+        primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+        test -n "$primary"
+        kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres <<'SQL'
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cnpg_pooler_pgbouncer') THEN
+            CREATE ROLE cnpg_pooler_pgbouncer WITH LOGIN;
+          END IF;
+        END
+        $$;
+        GRANT CONNECT ON DATABASE postgres TO cnpg_pooler_pgbouncer;
+        CREATE OR REPLACE FUNCTION public.user_search(uname TEXT)
+          RETURNS TABLE (usename name, passwd text)
+          LANGUAGE sql SECURITY DEFINER
+          SET search_path = pg_catalog
+          AS 'SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename = $1;';
+        REVOKE ALL ON FUNCTION public.user_search(text) FROM public;
+        GRANT EXECUTE ON FUNCTION public.user_search(text) TO cnpg_pooler_pgbouncer;
+        SQL
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: pooler_login
+      until: pooler_login.rc == 0
+      retries: 10
+      delay: 10
+      changed_when: false
 
     - name: Apply pooler + scheduled backups
       kubernetes.core.k8s:
@@ -1309,17 +1410,6 @@
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
 
-    - name: Kyverno sync of the database cas into bedrock-failover
-      when: failover_enabled | bool
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        src: "{{ repo_root }}/kyverno/generate/failover-secret-sync.yaml"
-      register: failover_sync
-      until: failover_sync is succeeded
-      retries: 10
-      delay: 6
-
     - name: The observer password comes from OpenBao now, so the old copies go
       when: failover_enabled | bool
       ansible.builtin.shell: |
@@ -1331,22 +1421,6 @@
         KUBECONFIG: "{{ kubeconfig }}"
       changed_when: false
 
-    - name: Wait for the database cas in bedrock-failover
-      when: failover_enabled | bool
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig }}"
-        kind: ConfigMap
-        namespace: bedrock-failover
-        name: "db-ca-{{ item }}"
-      register: failover_cas
-      until: failover_cas.resources | default([]) | length > 0
-      retries: 30
-      delay: 10
-      loop:
-        - cluster-1
-        - cluster-2
-        - cluster-3
-
     - name: Proof keys for the verifier
       when: failover_enabled | bool
       ansible.builtin.shell: |
@@ -1356,31 +1430,34 @@
         KUBECONFIG: "{{ kubeconfig }}"
       no_log: true
 
-    - name: Exchange mtls for the observers (ca and one shared leaf, generated once on the controller)
-      when: failover_enabled | bool
+    - name: Certificates come from OpenBao now, so the Kyverno copies and the controller made exchange certificate go
       ansible.builtin.shell: |
         set -eu
-        umask 077
-        d="{{ failover_dir }}/exchange"
-        mkdir -p "$d"
-        cd "$d"
-        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 -subj /CN=bedrock-observer-ca -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt
-        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=bedrock-observer -keyout tls.key -out tls.csr
-        printf 'subjectAltName=DNS:bedrock-observer\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
-        openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 825 -extfile leaf.ext -out tls.crt
-        rm -f tls.csr leaf.ext
-      args:
-        creates: "{{ failover_dir }}/exchange/tls.crt"
-
-    - name: Exchange mtls secret
-      when: failover_enabled | bool
-      ansible.builtin.shell: |
-        set -eu
-        d="{{ failover_dir }}/exchange"
-        kubectl create secret generic bedrock-observer-exchange -n bedrock-failover --from-file=tls.crt="$d/tls.crt" --from-file=tls.key="$d/tls.key" --from-file=ca.crt="$d/ca.crt" --dry-run=client -o yaml | kubectl apply -f -
+        for p in bedrock-replica-ca-sync bedrock-replica-secret-sync bedrock-failover-ca-sync bedrock-openbao-ca-sync $(kubectl get generatingpolicy -o name 2>/dev/null | sed -n 's|.*/\(bedrock-peer-.*\)|\1|p'); do
+          kubectl delete generatingpolicy "$p" --ignore-not-found
+        done
+        kubectl delete validatingadmissionpolicybinding bedrock-openbao-db-ca-writers --ignore-not-found
+        kubectl delete validatingadmissionpolicy bedrock-openbao-db-ca-writers --ignore-not-found
+        for r in kyverno:background-controller:bedrock-secrets kyverno:admission-controller:bedrock-secrets kyverno:background-controller:bedrock-db-cas kyverno:admission-controller:bedrock-db-cas kyverno:background-controller:openbao-db-ca-secrets kyverno:admission-controller:openbao-db-ca-secrets kyverno:background-controller:openbao-db-cas kyverno:admission-controller:openbao-db-cas; do
+          kubectl delete clusterrole "$r" --ignore-not-found
+        done
+        for ns in bedrock-failover openbao; do
+          kubectl -n "$ns" delete rolebinding kyverno-background-controller-db-cas --ignore-not-found
+          kubectl -n "$ns" delete role kyverno-background-controller-db-cas --ignore-not-found
+          kubectl -n "$ns" delete configmap -l bedrockctl.com/db-ca=true --ignore-not-found
+        done
+        kubectl -n openbao delete rolebinding openbao-db-ca --ignore-not-found
+        kubectl -n openbao delete role openbao-db-ca --ignore-not-found
+        for ns in $(kubectl get ns -l bedrockctl.com/database=true -o jsonpath='{.items[*].metadata.name}'); do
+          for sec in $(kubectl -n "$ns" get secret -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep -E -e '-ca-crt$' -e '-replication$' | grep -v -x -e "$ns-replication" -e "$ns-pki-replication" || true); do
+            kubectl -n "$ns" delete secret "$sec" --ignore-not-found
+          done
+        done
+        kubectl -n bedrock-failover delete secret bedrock-observer-exchange --ignore-not-found
+        rm -rf "{{ failover_dir }}/exchange"
       environment:
         KUBECONFIG: "{{ kubeconfig }}"
-      no_log: true
+      changed_when: false
 
     - name: Apply the failover controller
       when: failover_enabled | bool

@@ -71,7 +71,7 @@ func main() {
 	cfg.Check.Password = strings.TrimSpace(string(pw))
 	cfg.Check.PasswordFile = passwordFile
 
-	serverTLS, clientTLS, err := transport.LoadTLS(certFile, keyFile, caFile, serverName)
+	serverTLS, clientTLS, exchangeCert, err := transport.LoadTLS(certFile, keyFile, caFile, serverName)
 	if err != nil {
 		log.Error("exchange tls", "err", err)
 		os.Exit(1)
@@ -87,16 +87,26 @@ func main() {
 	defer stop()
 	var cas *cli.CABundle
 	if cfg.Check.TLSMode != "disable" {
-		cas, err = cli.NewCABundle(ctx, caFlags.Source(kube, common.Namespace), cfg.Check.RootCA)
+		cas, err = cli.NewCABundle(ctx, caFlags.Source(), cfg.Check.RootCA)
 		if err != nil {
 			log.Error("database cas", "err", err)
 			os.Exit(1)
 		}
 	}
 	m := metrics.New()
-	if leaf := serverTLS.Certificates[0].Leaf; leaf != nil {
-		m.Set("bedrock_observer_exchange_cert_expiry_timestamp_seconds", nil, float64(leaf.NotAfter.Unix()))
-	}
+	m.Set("bedrock_observer_exchange_cert_expiry_timestamp_seconds", nil, float64(exchangeCert.Expiry().Unix()))
+	go func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				m.Set("bedrock_observer_exchange_cert_expiry_timestamp_seconds", nil, float64(exchangeCert.Expiry().Unix()))
+			}
+		}
+	}()
 	tr := transport.NewHTTP(clientTLS, cfg.AskTimeout)
 	o := observer.New(kube, dyn, common.Act.Discovery, act.New(dyn, kube, common.Act), store.New(kube, st), cfg, key, tr, tr, m, log)
 

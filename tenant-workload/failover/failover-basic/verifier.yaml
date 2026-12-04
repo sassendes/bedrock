@@ -34,6 +34,7 @@ spec:
         - name: verifier
           image: ghcr.io/sassendes/bedrock-failover:0.4@sha256:bc0666c9fe2054f11b1d4f8a5738d67278d80a8a8e08b86c843f4af28872b35e
           command: ["/verifier"]
+          args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
             - name: POD_NAMESPACE
               valueFrom:
@@ -78,9 +79,18 @@ spec:
             - name: pg-password
               mountPath: /etc/bedrock/pg
               readOnly: true
+            - name: db-ca
+              mountPath: /etc/bedrock/db-ca
+              readOnly: true
             - name: run
               mountPath: /run/bedrock
       volumes:
+        - name: db-ca
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-db-ca
         - name: proof-keys
           secret:
             secretName: bedrock-proof-keys

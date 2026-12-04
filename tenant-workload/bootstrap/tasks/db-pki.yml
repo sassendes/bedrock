@@ -1,0 +1,43 @@
+- name: The names in {{ db }}'s server certificate
+  ansible.builtin.set_fact:
+    db_server_names: "{{ ['-rw', '-r', '-ro'] | product(['', '.' + db, '.' + db + '.svc', '.' + db + '.svc.cluster.local']) | map('join') | map('regex_replace', '^', db) | join(',') }}"
+
+- name: OpenBao lets {{ db }} issue its own certificates and nothing else
+  ansible.builtin.shell: |
+    set -eu
+    printf '%s\n%s\n' "$BAO_ROOT" "$POLICY" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+    POLICY: "{{ ('path \"pki_db/issue/db-server\" {\n  capabilities = [\"update\"]\n  allowed_parameters = {\n    \"common_name\" = [\"' ~ db ~ '-rw\"]\n    \"alt_names\" = [\"' ~ db_server_names ~ '\"]\n  }\n}\npath \"pki_db/issue/db-replication\" {\n  capabilities = [\"update\"]\n  allowed_parameters = {\n    \"common_name\" = [\"streaming_replica\"]\n  }\n}\npath \"pki_db/issue/db-pooler\" {\n  capabilities = [\"update\"]\n  allowed_parameters = {\n    \"common_name\" = [\"cnpg_pooler_pgbouncer\"]\n  }\n}\npath \"pki_db/cert/ca_chain\" {\n  capabilities = [\"read\"]\n}\n') | b64encode }}"
+    BAO_SCRIPT: |
+      set -eu
+      read -r BAO_TOKEN
+      read -r policy
+      export BAO_TOKEN
+      printf '%s' "$policy" | base64 -d | bao policy write "db-{{ db }}" - >/dev/null
+      bao write "auth/kubernetes/role/db-{{ db }}" bound_service_account_names=bedrock-db-pki bound_service_account_namespaces="{{ db }}" audience=openbao policies="db-{{ db }}" token_ttl=10m token_max_ttl=30m >/dev/null
+  no_log: true
+  changed_when: false
+
+- name: "{{ db }}'s certificate holder, the CSI driver keeps its secrets alive while it runs"
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    template: "{{ repo_root }}/database/pki.yaml.j2"
+
+- name: Wait for {{ db }}'s certificates
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Secret
+    namespace: "{{ db }}"
+    name: "{{ db }}-pki-{{ item }}"
+  register: db_pki_secret
+  until: db_pki_secret.resources | default([]) | length > 0
+  retries: 30
+  delay: 10
+  loop:
+    - server
+    - replication
+    - pooler
+    - ca

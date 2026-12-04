@@ -119,7 +119,8 @@ metadata:
 spec:
   provider: openbao
   parameters:
-    openbaoAddress: http://openbao.openbao.svc:8200
+    openbaoAddress: https://openbao.openbao.svc:8200
+    openbaoCACertPath: /etc/bedrock/openbao-ca/ca.crt
     roleName: grafana
     audience: openbao
     objects: |

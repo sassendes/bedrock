@@ -1,6 +1,6 @@
 INVENTORY ?= tenant-workload/bootstrap/hosts.ini
 
-.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-exchange-cert rotate-grafana-password add-replica
+.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-openbao-cert rotate-grafana-password add-replica
 teardown:
 	ansible-playbook -i $(INVENTORY) tenant-workload/bootstrap/bedrock-teardown.yml
 
@@ -14,8 +14,8 @@ check-allowlist:
 	if [ "$$n" -lt 3 ] || [ "$$u" -ne 1 ]; then echo "the registry allowlists in $$f drifted: $$n patterns, $$u different"; exit 1; fi
 rotate-proof-key:
 	ansible-playbook tenant-workload/bootstrap/rotate-proof-key.yml
-rotate-exchange-cert:
-	ansible-playbook tenant-workload/bootstrap/rotate-exchange-cert.yml
+rotate-openbao-cert:
+	ansible-playbook tenant-workload/bootstrap/rotate-openbao-cert.yml
 rotate-grafana-password:
 	ansible-playbook tenant-workload/bootstrap/rotate-grafana-password.yml
 add-replica:

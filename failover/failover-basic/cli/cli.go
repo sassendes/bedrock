@@ -19,7 +19,6 @@ import (
 	"github.com/sassendes/bedrock/failover/failover-basic/act"
 	"github.com/sassendes/bedrock/failover/failover-basic/metrics"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
@@ -162,26 +161,6 @@ func DirCAs(dir string) CASource {
 	}
 }
 
-// ConfigMapCAs lists the CA ConfigMaps kyverno copies out of every database namespace. A CA is public, so it
-// travels in a ConfigMap the failover components can already read, never in a Secret they would need list on,
-// and a cluster added later is picked up without editing any volume.
-func ConfigMapCAs(kube kubernetes.Interface, namespace, selector, key string) CASource {
-	return func(ctx context.Context) ([]NamedPEM, error) {
-		list, err := kube.CoreV1().ConfigMaps(namespace).List(ctx, metav1.ListOptions{LabelSelector: selector})
-		if err != nil {
-			return nil, err
-		}
-		var out []NamedPEM
-		for _, cm := range list.Items {
-			if v := cm.Data[key]; v != "" {
-				out = append(out, NamedPEM{Name: cm.Name, PEM: []byte(v)})
-			}
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-		return out, nil
-	}
-}
-
 func buildPool(cas []NamedPEM) (*x509.CertPool, []byte, error) {
 	if len(cas) == 0 {
 		return nil, nil, errors.New("no database ca found")
@@ -268,25 +247,18 @@ func (b *CABundle) Watch(ctx context.Context, every time.Duration, log *slog.Log
 	}
 }
 
-// CAFlags picks where the database CAs come from: a directory when one is given, otherwise the labelled
-// ConfigMaps in the failover namespace.
+// CAFlags says where the database CA chain is mounted. OpenBao's CSI provider writes it there and rewrites
+// it on every rotation, so a renewed chain is picked up without a restart.
 type CAFlags struct {
-	Dir      string
-	Selector string
-	Key      string
+	Dir string
 }
 
 func RegisterCA(fs *flag.FlagSet) *CAFlags {
 	f := &CAFlags{}
-	fs.StringVar(&f.Dir, "ca-dir", "", "directory of database ca certificates; empty reads the labelled configmaps instead")
-	fs.StringVar(&f.Selector, "ca-selector", "bedrockctl.com/db-ca=true", "label selector of the database ca configmaps")
-	fs.StringVar(&f.Key, "ca-key", "ca.crt", "key holding the certificate in each ca configmap")
+	fs.StringVar(&f.Dir, "ca-dir", "/etc/bedrock/db-ca", "directory of the database ca chain, every *.crt in it is trusted")
 	return f
 }
 
-func (f *CAFlags) Source(kube kubernetes.Interface, namespace string) CASource {
-	if f.Dir != "" {
-		return DirCAs(f.Dir)
-	}
-	return ConfigMapCAs(kube, namespace, f.Selector, f.Key)
+func (f *CAFlags) Source() CASource {
+	return DirCAs(f.Dir)
 }

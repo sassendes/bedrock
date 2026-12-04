@@ -141,21 +141,21 @@ spec:
             summary: "observer {{ $labels.pod }} reaches no peers"
             description: "it can only abstain when its own check fails"
         - alert: BedrockExchangeCertExpiring
-          expr: min(bedrock_observer_exchange_cert_expiry_timestamp_seconds) - time() < 30 * 86400
-          for: 1h
+          expr: min(bedrock_observer_exchange_cert_expiry_timestamp_seconds) - time() < 48 * 3600
+          for: 30m
           labels:
             severity: warning
           annotations:
             summary: "the observer exchange certificate expires in {{ $value | humanizeDuration }}"
-            description: "when it expires every observer exchange fails and observers can only abstain. Run make rotate-exchange-cert."
+            description: "OpenBao issues a fresh 72 hour certificate on every CSI rotation, so this one stopped renewing. Check the openbao-csi-provider logs and the bedrock-observer role in OpenBao."
         - alert: BedrockExchangeCertExpiryCritical
-          expr: min(bedrock_observer_exchange_cert_expiry_timestamp_seconds) - time() < 7 * 86400
+          expr: min(bedrock_observer_exchange_cert_expiry_timestamp_seconds) - time() < 12 * 3600
           for: 10m
           labels:
             severity: critical
           annotations:
             summary: "the observer exchange certificate expires in {{ $value | humanizeDuration }}"
-            description: "run make rotate-exchange-cert now."
+            description: "when it expires every observer exchange fails and observers can only abstain. Renewal from OpenBao has been failing for over a day."
         - alert: BedrockFailoverBlind
           expr: max by (target) (bedrock_verifier_outcome{outcome="unknown"}) == 1
           for: 2m

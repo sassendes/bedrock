@@ -102,6 +102,9 @@ spec:
           volumeMounts:
             - name: providervol
               mountPath: /provider
+            - name: openbao-ca
+              mountPath: /etc/bedrock/openbao-ca
+              readOnly: true
           livenessProbe:
             httpGet:
               path: /health/ready
@@ -123,5 +126,8 @@ spec:
           hostPath:
             path: /etc/kubernetes/secrets-store-csi-providers
             type: DirectoryOrCreate
+        - name: openbao-ca
+          configMap:
+            name: openbao-ca
       nodeSelector:
         kubernetes.io/os: linux

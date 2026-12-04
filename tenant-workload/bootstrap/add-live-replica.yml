@@ -104,35 +104,12 @@
       loop: "{{ ro_keys | map(attribute='ns') | list | union([replica]) | unique }}"
       changed_when: true
 
-    - name: The replica follows every peer that can become primary
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        template: "{{ tpl }}/pair.yaml.j2"
+    - name: The replica gets its certificates from OpenBao, the same database chain every cluster trusts
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
       vars:
-        follower: "{{ me }}"
-        peer: "{{ item }}"
-      loop: "{{ peers }}"
-      register: pair_in
-      until: pair_in is succeeded
-      retries: 10
-      delay: 6
+        db: "{{ replica }}"
 
-    - name: Every replica can follow the new one once it is promoted
-      kubernetes.core.k8s:
-        kubeconfig: "{{ kubeconfig }}"
-        state: present
-        template: "{{ tpl }}/pair.yaml.j2"
-      vars:
-        follower: "{{ item }}"
-        peer: "{{ me }}"
-      loop: "{{ followers }}"
-      register: pair_out
-      until: pair_out is succeeded
-      retries: 10
-      delay: 6
-
-    - name: Wait for every peer's certificates and read only key in the replica
+    - name: Wait for every peer's read only backup key in the replica
       kubernetes.core.k8s_info:
         kubeconfig: "{{ kubeconfig }}"
         kind: Secret
@@ -142,7 +119,7 @@
       until: synced.resources | default([]) | length > 0
       retries: 30
       delay: 10
-      loop: "{{ peers | map(attribute='name') | product(['-ca-crt', '-replication', '-backups-ro']) | map('join') | list }}"
+      loop: "{{ peers | map(attribute='name') | product(['-backups-ro']) | map('join') | list }}"
 
     - name: Wait for the replica's own backup key
       kubernetes.core.k8s_info:
@@ -220,7 +197,7 @@
       delay: 10
       changed_when: false
 
-    - name: Wait for the new replica's certificates and read only key in every follower
+    - name: Wait for the new replica's read only backup key in every follower
       kubernetes.core.k8s_info:
         kubeconfig: "{{ kubeconfig }}"
         kind: Secret
@@ -230,7 +207,7 @@
       until: out_synced.resources | default([]) | length > 0
       retries: 30
       delay: 10
-      loop: "{{ followers | product(['-ca-crt', '-replication', '-backups-ro']) | list }}"
+      loop: "{{ followers | product(['-backups-ro']) | list }}"
 
     - name: Give every follower an externalClusters entry for the new replica, so the decider can repoint it
       ansible.builtin.shell: |
@@ -254,10 +231,10 @@
             host: "{{ replica }}-rw.{{ replica }}.svc"
             user: streaming_replica
             dbname: app
-            sslmode: verify-ca
-          sslKey: {name: "{{ replica }}-replication", key: tls.key}
-          sslCert: {name: "{{ replica }}-replication", key: tls.crt}
-          sslRootCert: {name: "{{ replica }}-ca-crt", key: ca.crt}
+            sslmode: verify-full
+          sslKey: {name: "{{ item.name }}-pki-replication", key: tls.key}
+          sslCert: {name: "{{ item.name }}-pki-replication", key: tls.crt}
+          sslRootCert: {name: "{{ item.name }}-pki-ca", key: ca.crt}
           barmanObjectStore:
             destinationPath: "s3://{{ replica }}-backups/wals"
             endpointURL: http://garage.garage.svc:3900
@@ -267,31 +244,6 @@
       loop: "{{ followers }}"
       register: entry_patch
       changed_when: "'patched' in entry_patch.stdout"
-
-    - name: Wait for the replica's ca to reach the failover components
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ kubeconfig }}"
-        kind: ConfigMap
-        namespace: bedrock-failover
-        name: "db-ca-{{ replica }}"
-      register: fca
-      until: fca.resources | default([]) | length > 0
-      retries: 30
-      delay: 10
-
-    - name: Wait for the replica's ca in the bundle OpenBao checks postgres with
-      ansible.builtin.shell: |
-        set -eu
-        ca=$(kubectl -n openbao get configmap "db-ca-{{ replica }}" -o jsonpath='{.data.ca\.crt}' | grep -v -- '-----' | tr -d '\n')
-        test -n "$ca"
-        for pod in openbao-0 openbao-1 openbao-2; do
-          kubectl -n openbao exec "$pod" -c openbao -- cat /etc/bedrock/db-ca/ca.crt | tr -d '\n' | grep -qF "$ca"
-        done
-      register: replica_ca
-      until: replica_ca.rc == 0
-      retries: 30
-      delay: 10
-      changed_when: false
 
     - name: Point OpenBao's database connection at every database cluster, the new replica included
       ansible.builtin.shell: |

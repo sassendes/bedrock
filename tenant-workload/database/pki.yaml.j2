@@ -1,0 +1,151 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: bedrock-db-pki
+  namespace: {{ db }}
+automountServiceAccountToken: false
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: bedrock-db-pki
+  namespace: {{ db }}
+spec:
+  provider: openbao
+  parameters:
+    openbaoAddress: https://openbao.openbao.svc:8200
+    openbaoCACertPath: /etc/bedrock/openbao-ca/ca.crt
+    roleName: db-{{ db }}
+    audience: openbao
+    objects: |
+      - objectName: server.crt
+        secretPath: pki_db/issue/db-server
+        method: PUT
+        secretKey: certificate
+        secretArgs:
+          common_name: {{ db }}-rw
+          alt_names: {{ db_server_names }}
+      - objectName: server.key
+        secretPath: pki_db/issue/db-server
+        method: PUT
+        secretKey: private_key
+        secretArgs:
+          common_name: {{ db }}-rw
+          alt_names: {{ db_server_names }}
+      - objectName: replication.crt
+        secretPath: pki_db/issue/db-replication
+        method: PUT
+        secretKey: certificate
+        secretArgs:
+          common_name: streaming_replica
+      - objectName: replication.key
+        secretPath: pki_db/issue/db-replication
+        method: PUT
+        secretKey: private_key
+        secretArgs:
+          common_name: streaming_replica
+      - objectName: pooler.crt
+        secretPath: pki_db/issue/db-pooler
+        method: PUT
+        secretKey: certificate
+        secretArgs:
+          common_name: cnpg_pooler_pgbouncer
+      - objectName: pooler.key
+        secretPath: pki_db/issue/db-pooler
+        method: PUT
+        secretKey: private_key
+        secretArgs:
+          common_name: cnpg_pooler_pgbouncer
+      - objectName: ca.crt
+        secretPath: pki_db/cert/ca_chain
+        secretKey: certificate
+  secretObjects:
+    - secretName: {{ db }}-pki-server
+      type: kubernetes.io/tls
+      labels:
+        cnpg.io/reload: ""
+      data:
+        - objectName: server.crt
+          key: tls.crt
+        - objectName: server.key
+          key: tls.key
+    - secretName: {{ db }}-pki-replication
+      type: kubernetes.io/tls
+      labels:
+        cnpg.io/reload: ""
+      data:
+        - objectName: replication.crt
+          key: tls.crt
+        - objectName: replication.key
+          key: tls.key
+    - secretName: {{ db }}-pki-pooler
+      type: kubernetes.io/tls
+      labels:
+        cnpg.io/reload: ""
+      data:
+        - objectName: pooler.crt
+          key: tls.crt
+        - objectName: pooler.key
+          key: tls.key
+    - secretName: {{ db }}-pki-ca
+      type: Opaque
+      labels:
+        cnpg.io/reload: ""
+      data:
+        - objectName: ca.crt
+          key: ca.crt
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: bedrock-db-pki
+  namespace: {{ db }}
+  labels:
+    app.kubernetes.io/name: bedrock-db-pki
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bedrock-db-pki
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bedrock-db-pki
+    spec:
+      serviceAccountName: bedrock-db-pki
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: bedrock-data
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: holder
+          image: alpine/k8s:1.36.4@sha256:358ddfc2d6ff3f00dd461dbd79aaa6d6738709f225b8da0945bb63bd4dbc304e
+          command: ["sleep", "infinity"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 1m
+              memory: 8Mi
+            limits:
+              cpu: 10m
+              memory: 32Mi
+          volumeMounts:
+            - name: pki
+              mountPath: /etc/bedrock/pki
+              readOnly: true
+      volumes:
+        - name: pki
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: bedrock-db-pki
