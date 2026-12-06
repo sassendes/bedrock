@@ -5,7 +5,7 @@
 <h1 align="center">bedrock</h1>
 
 <p align="center">
-  A Kubernetes platform for production workloads.
+  Production-grade Kubernetes cluster engine.
 </p>
 
 <p align="center">
@@ -31,9 +31,7 @@
 
 Running Kubernetes in production means picking a network layer and storage and databases and secrets and observability and failover. Then you wire them together and lock every one of them down.
 
-Bedrock simplifies managing complex infrastructure services.
-
-It sits on top of the whole of Kubernetes and turns a set of machines into a hardened production platform with one command. You run your workloads and Bedrock runs everything underneath them.
+It sits on top of Kubernetes and turns a set of machines into a hardened production platform with one command. You run your workloads and Bedrock runs everything underneath them.
 
 ## The platform
 
@@ -62,11 +60,11 @@ flowchart TB
 | Block storage | Longhorn, every volume encrypted with LUKS |
 | Object storage | Garage, encrypted at rest |
 | Databases | CloudNativePG: primary with synchronous replication, live replica, delayed replica, poolers, WAL and base backups to Garage |
-| Secrets | OpenBao: three pods on Raft, initialized and unsealed by bootstrap. Pods receive secrets as in-memory files through the Secrets Store CSI driver. Application database password rotates daily |
+| Secrets | OpenBao: three pods on Raft, initialized and unsealed by bootstrap. Every certificate bedrock makes comes from its own PKI. Pods receive secrets as in-memory files through the Secrets Store CSI driver. Application database password rotates daily |
 | Observability | Prometheus, Alertmanager, Loki, Tempo, Alloy, Grafana, InfluxDB, OpenCost, blackbox |
-| Failover | Bedrock's own failover in two versions. failover-basic is model checked with TLA+ and tested live: 57 seconds, 0 bytes lost. failover-full adds the beatstore and a verified court |
+| Failover | Bedrock's own PostgreSQL failover. failover-basic is model checked with TLA+ and tested live: 57 seconds, 0 bytes lost |
 | Runtime | Falco, Reloader |
-| Event buses (optional) | NATS JetStream, Valkey with Sentinel, Kafka on Strimzi |
+| Event buses (optional) | NATS JetStream, Valkey with Sentinel behind HAProxy, Kafka on Strimzi |
 
 ## Security posture
 
@@ -102,15 +100,17 @@ kube-bench (`rke2-cis-1.9`): every check passes except one accepted by design (o
 
 ## Failover
 
-Bedrock ships its own PostgreSQL failover in two versions.
+Bedrock ships its own PostgreSQL failover.
 
-**failover-basic** is the original controller. It uses two observers per node and a database that proves it is alive with a signature. A separate verifier checks the proof and every action is gated by admission. Its models have been checked with TLA+ and the controller has been tested live.
+**failover-basic** is the controller that runs today. It uses two observers per node and a database that proves it is alive with a signature. A separate verifier checks the proof and every action is gated by admission. Its models have been checked with TLA+ and the controller has been tested live.
 
 > **57 seconds. 0 bytes lost.**
 >
 > A whole PostgreSQL cluster was killed. Cluster-2 took writes 57 seconds later with zero bytes lost.
 
-**failover-full** is failoverd and builds on everything in basic. Observers write their heartbeats to the beatstore and a clerk verifies their evidence. A judge rules on it and a bailiff verifies the verdict before the decider is allowed to act. Every stage is model checked with TLA+.
+**Next for failover-basic:** a sidecar that fences a cut off primary by itself, the beatstore as one more witness, and a court in place of the observers' vote. Each observer presents its evidence and a judge rules on it against a locked constitution. The beatstore is built and the first TLA+ models of the court exist.
+
+**failover-full** comes with the engine. It moves a whole cluster to its DR site when the cluster or the site is lost.
 
 Both live in [`failover/`](failover/).
 
@@ -129,8 +129,8 @@ tenant-workload/event-buses/     NATS, Valkey, Kafka
 tenant-workload/openbao/         OpenBao, three pods on raft
 tenant-workload/secrets/         the Longhorn encryption settings, the key itself is made by the bootstrap
 failover/failover-basic/         the failover controller: Go code, Dockerfile, TLA+ models
-failover/failover-full/          failoverd: the beatstore and the TLA+ models
-.github/workflows/               builds the failover controller image
+failover/failover-full/          the beatstore and the TLA+ models for the court
+.github/workflows/               builds the failover and beatstore images and the docs site
 docs/                            the documentation site
 reports/                         the CIS benchmark report
 Makefile                         deploy, teardown, add-replica, rotate-proof-key
@@ -189,7 +189,7 @@ For the complete deployment walkthrough, see the [First Tenant guide](https://be
 
 The platform runs end to end on a production cluster.
 
-failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 took writes 57 seconds later with zero bytes lost. failover-full is built with its beatstore and every stage model checked.
+failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 took writes 57 seconds later with zero bytes lost. Its next version is designed, with the beatstore built and the first models of the court checked.
 
 ---
 
