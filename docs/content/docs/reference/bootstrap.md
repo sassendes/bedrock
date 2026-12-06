@@ -83,7 +83,7 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | `~/.bedrock/kubeconfig` | The admin kubeconfig |
 | `~/.bedrock/openbao-init.json` | OpenBao's unseal key shares and root token, mode 0600 |
 | `~/.bedrock/grafana-admin` | Grafana's admin password, also stored in OpenBao, mode 0600 |
-| `~/.bedrock/valkey-password` | Valkey's password, also stored in OpenBao, mode 0600 |
+| `~/.bedrock/valkey-password`, `valkey-replica-password`, `valkey-sentinel-password` | Valkey's `app`, `replica` and `sentinel` passwords, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/nats-route-password`, `nats-sys-password`, `nats-app-password` | NATS passwords, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/garage-rpc-secret`, `garage-admin-token` | Garage's RPC secret and admin token, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/failover/` | The failover controller's proof keys |

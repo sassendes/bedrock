@@ -28,15 +28,69 @@ metadata:
   name: valkey
   namespace: valkey
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchLabels:
+      app: valkey
   ingress:
   - fromEndpoints:
-    - {}
-  - fromEntities:
-    - host
+    - matchLabels:
+        app: valkey
+    toPorts:
+    - ports:
+      - port: '6379'
+        protocol: TCP
+      - port: '26379'
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        app: valkey-proxy
+    toPorts:
+    - ports:
+      - port: '6379'
+        protocol: TCP
   egress:
   - toEndpoints:
-    - {}
+    - matchLabels:
+        app: valkey
+    toPorts:
+    - ports:
+      - port: '6379'
+        protocol: TCP
+      - port: '26379'
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: kube-system
+        k8s:k8s-app: kube-dns
+    toPorts:
+    - ports:
+      - port: '53'
+        protocol: ANY
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+spec:
+  endpointSelector:
+    matchLabels:
+      app: valkey-proxy
+  ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '6379'
+        protocol: TCP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        app: valkey
+    toPorts:
+    - ports:
+      - port: '6379'
+        protocol: TCP
   - toEndpoints:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: kube-system

@@ -69,5 +69,6 @@ All images are pinned by digest in the repository. Upstream bundles are checked 
 |---|---|---|
 | NATS | 2.14.7 | `nats` |
 | Valkey | 9.1.3 | `valkey` |
+| HAProxy (in front of Valkey) | 3.4.9 | `valkey` |
 | Strimzi | 1.2.0 | `kafka` |
 | Kafka | 4.3.1 | `kafka` |

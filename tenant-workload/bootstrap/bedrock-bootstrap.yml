@@ -762,6 +762,8 @@
       loop:
         - { name: grafana-admin, length: 32, chars: ['ascii_letters', 'digits'] }
         - { name: valkey-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: valkey-replica-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: valkey-sentinel-password, length: 32, chars: ['ascii_letters', 'digits'] }
         - { name: nats-route-password, length: 32, chars: ['ascii_letters', 'digits'] }
         - { name: nats-sys-password, length: 32, chars: ['ascii_letters', 'digits'] }
         - { name: nats-app-password, length: 32, chars: ['ascii_letters', 'digits'] }
@@ -779,7 +781,7 @@
         d="$HOME/.bedrock"
         {
           printf '%s\n' "$BAO_ROOT"
-          for f in grafana-admin valkey-password nats-route-password nats-sys-password nats-app-password garage-admin-token garage-rpc-secret observer-password influxdb-token; do
+          for f in grafana-admin valkey-password valkey-replica-password valkey-sentinel-password nats-route-password nats-sys-password nats-app-password garage-admin-token garage-rpc-secret observer-password influxdb-token; do
             printf '%s\n' "$(cat "$d/$f")"
           done
         } | kubectl -n openbao exec -i openbao-0 -- sh -c "$BAO_SCRIPT"
@@ -791,6 +793,8 @@
           read -r BAO_TOKEN
           read -r gf
           read -r vk
+          read -r vkrep
+          read -r vksen
           read -r nroute
           read -r nsys
           read -r napp
@@ -807,7 +811,8 @@
             bao write "auth/kubernetes/role/$1" bound_service_account_names="$1" bound_service_account_namespaces="$2" audience=openbao policies="$1" token_ttl=10m token_max_ttl=30m >/dev/null
           }
           role grafana observability 'path "apps/data/grafana/*" {\n  capabilities = ["read"]\n}\n'
-          role valkey valkey 'path "apps/data/valkey/auth" {\n  capabilities = ["read"]\n}\n'
+          role valkey valkey 'path "apps/data/valkey/auth" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/replica" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
+          role valkey-proxy valkey 'path "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
           role nats nats 'path "apps/data/nats/server" {\n  capabilities = ["read"]\n}\n'
           role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
           role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
@@ -822,6 +827,8 @@
           missing() { ! bao kv get -mount=apps "$1" >/dev/null 2>&1; }
           if missing grafana/admin; then printf '%s' "$gf" | bao kv put -mount=apps grafana/admin username=admin password=- >/dev/null; fi
           if missing valkey/auth; then printf '%s' "$vk" | bao kv put -mount=apps valkey/auth password=- >/dev/null; fi
+          if missing valkey/replica; then printf '%s' "$vkrep" | bao kv put -mount=apps valkey/replica password=- >/dev/null; fi
+          if missing valkey/sentinel; then printf '%s' "$vksen" | bao kv put -mount=apps valkey/sentinel password=- >/dev/null; fi
           if missing nats/app; then printf '%s' "$napp" | bao kv put -mount=apps nats/app user=app password=- >/dev/null; fi
           if missing nats/server; then
             routes=""
@@ -1223,6 +1230,20 @@
       until: >
         valkey_sts.resources | default([]) | length > 0 and
         (valkey_sts.resources[0].status.readyReplicas | default(0)) >= 3
+      retries: 40
+      delay: 15
+
+    - name: Wait for the Valkey proxy ready
+      when: valkey_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: valkey
+        name: valkey-proxy
+      register: valkey_proxy
+      until: >
+        valkey_proxy.resources | default([]) | length > 0 and
+        (valkey_proxy.resources[0].status.readyReplicas | default(0)) >= 2
       retries: 40
       delay: 15
 

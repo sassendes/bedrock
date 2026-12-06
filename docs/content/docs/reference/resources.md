@@ -81,6 +81,7 @@ These run only when turned on. All run at `bedrock-workload`.
 | NATS | `nats` | 500m, 1Gi | 2 CPU, 2Gi |
 | Valkey | `valkey` | 250m, 512Mi | 1 CPU, 1Gi |
 | Valkey | `sentinel` | 50m, 64Mi | 200m, 128Mi |
+| Valkey proxy | `haproxy` | 25m, 32Mi | 200m, 128Mi |
 | Kafka | broker | 500m, 2Gi | 2 CPU, 3Gi |
 
 ## Changing a value

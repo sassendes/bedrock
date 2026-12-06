@@ -20,6 +20,7 @@ Every budget in bedrock allows one pod down at a time. Each one is written as a 
 | `<cluster>-pooler-rw` | each database namespace | That cluster's PgBouncer pooler | `tenant-workload/database/pooler.yaml` |
 | `nats` | `nats` | NATS | `tenant-workload/event-buses/nats.yaml` |
 | `valkey` | `valkey` | Valkey | `tenant-workload/event-buses/valkey.yaml` |
+| `valkey-proxy` | `valkey` | The HAProxy pair in front of Valkey | `tenant-workload/event-buses/valkey.yaml` |
 
 ## Workloads managed by an operator
 

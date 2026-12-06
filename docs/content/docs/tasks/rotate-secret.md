@@ -16,7 +16,8 @@ The bootstrap makes every OpenBao value once and keeps a copy on the controller 
 | `apps/grafana/admin` | OpenBao | Grafana | Yes, in Grafana's database |
 | `apps/garage/rpc`, `apps/garage/admin` | OpenBao | Garage, the bucket jobs (admin token only) | No |
 | `apps/nats/server`, `apps/nats/app` | OpenBao | NATS, applications | No |
-| `apps/valkey/auth` | OpenBao | Valkey and Sentinel, applications | No |
+| `apps/valkey/auth` | OpenBao | Valkey, applications as the `app` user | No |
+| `apps/valkey/replica`, `apps/valkey/sentinel` | OpenBao | Valkey and Sentinel, HAProxy's check (sentinel only) | No |
 | `database/static-creds/bedrock-app` | OpenBao, rotated every 24 hours | Applications, as the `bedrock_app` role | Yes, in PostgreSQL, set by OpenBao |
 | `cluster-1-app` | `cluster-1`, made by CloudNativePG | CloudNativePG, for the `appuser` role that owns the database | Yes, in PostgreSQL |
 | `longhorn-crypto` | `longhorn-system` | Longhorn volume encryption | Yes, in every encrypted volume |
@@ -57,17 +58,25 @@ kubectl -n garage rollout status statefulset/garage
 
 Leave the RPC secret alone on a running tenant. Every Garage node must share it, so nodes restarted with a new value cannot talk to the ones still running the old one.
 
-## Valkey password
+## Valkey passwords
+
+Each Valkey user has its own path: `valkey/auth` for `app`, `valkey/replica` and `valkey/sentinel`. Rotate one:
 
 ```sh
 read -rs p; printf %s "$p" | bao kv put -mount=apps valkey/auth password=-
 ```
 
-Then restart the StatefulSet and put the same value in `~/.bedrock/valkey-password`:
+Then restart Valkey and put the same value in `~/.bedrock/valkey-password`, `valkey-replica-password` or `valkey-sentinel-password`:
 
 ```sh
 kubectl -n valkey rollout restart statefulset/valkey
 kubectl -n valkey rollout status statefulset/valkey
+```
+
+After rotating `valkey/sentinel`, restart the proxy too, since its health check logs in as `sentinel`:
+
+```sh
+kubectl -n valkey rollout restart deployment/valkey-proxy
 ```
 
 ## NATS passwords
@@ -90,7 +99,7 @@ kubectl -n nats rollout restart statefulset/nats
 kubectl -n nats rollout status statefulset/nats
 ```
 
-For Valkey and NATS the pods use the same password to talk to each other, so while the restart rolls through, pods on the new value cannot reach pods on the old one. The bus is degraded until the last pod has restarted. Clients must be given the new password at the same time.
+For Valkey and NATS the pods use shared passwords to talk to each other, so while the restart rolls through, pods on the new value cannot reach pods on the old one. The bus is degraded until the last pod has restarted. Clients must be given the new password at the same time.
 
 ## Database application user
 

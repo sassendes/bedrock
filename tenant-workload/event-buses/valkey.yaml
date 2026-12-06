@@ -18,8 +18,14 @@ spec:
     roleName: valkey
     audience: openbao
     objects: |
-      - objectName: password
+      - objectName: app-password
         secretPath: apps/data/valkey/auth
+        secretKey: password
+      - objectName: replica-password
+        secretPath: apps/data/valkey/replica
+        secretKey: password
+      - objectName: sentinel-password
+        secretPath: apps/data/valkey/sentinel
         secretKey: password
 ---
 apiVersion: v1
@@ -30,8 +36,10 @@ metadata:
 data:
   init.sh: |
     set -eu
-    PASS=$(cat /run/secrets/openbao/password)
-    export VALKEYCLI_AUTH="$PASS"
+    APP_PASS=$(cat /run/secrets/openbao/app-password)
+    REPLICA_PASS=$(cat /run/secrets/openbao/replica-password)
+    SENTINEL_PASS=$(cat /run/secrets/openbao/sentinel-password)
+    export VALKEYCLI_AUTH="$SENTINEL_PASS"
     DOMAIN="valkey-headless.valkey.svc.cluster.local"
     SELF="${POD_NAME}.${DOMAIN}"
     SAVED="/data/sentinel.conf"
@@ -67,8 +75,12 @@ data:
     appendfsync everysec
     maxmemory 768mb
     maxmemory-policy volatile-lru
-    requirepass ${PASS}
-    primaryauth ${PASS}
+    user default off
+    user replica on >${REPLICA_PASS} resetchannels -@all +psync +replconf +ping
+    user sentinel on >${SENTINEL_PASS} allchannels -@all +multi +exec +ping +info +role +publish +subscribe +slaveof +replicaof +config|rewrite +client|setname +client|kill +script|kill
+    user app on >${APP_PASS} resetchannels ~* -@all +@string +@hash +@list +@set +@sortedset +@bitmap +@hyperloglog +@geo +@transaction +@connection +del +unlink +exists +expire +pexpire +expireat +pexpireat +ttl +pttl +persist +type +rename +renamenx +scan -@blocking -@scripting -@pubsub -@dangerous
+    primaryuser replica
+    primaryauth ${REPLICA_PASS}
     replica-announce-ip ${SELF}
     min-replicas-to-write 1
     min-replicas-max-lag 10
@@ -82,24 +94,28 @@ data:
     sentinel resolve-hostnames yes
     sentinel announce-hostnames yes
     sentinel announce-ip ${SELF}
-    requirepass ${PASS}
-    sentinel sentinel-pass ${PASS}
+    requirepass ${SENTINEL_PASS}
+    sentinel sentinel-pass ${SENTINEL_PASS}
     sentinel current-epoch ${CURRENT_EPOCH}
     sentinel monitor bedrock ${MASTER} 6379 2
     sentinel config-epoch bedrock ${CONFIG_EPOCH}
-    sentinel auth-pass bedrock ${PASS}
+    sentinel auth-user bedrock sentinel
+    sentinel auth-pass bedrock ${SENTINEL_PASS}
     sentinel down-after-milliseconds bedrock 5000
     sentinel failover-timeout bedrock 60000
     sentinel parallel-syncs bedrock 1
     CONF
   cli.sh: |
-    VALKEYCLI_AUTH=$(cat /run/secrets/openbao/password)
+    VALKEYCLI_AUTH=$(cat /run/secrets/openbao/sentinel-password)
     export VALKEYCLI_AUTH
-    exec valkey-cli "$@"
+    case " $* " in
+      *" -p 26379 "*) exec valkey-cli "$@" ;;
+    esac
+    exec valkey-cli --user sentinel "$@"
   prestop.sh: |
-    VALKEYCLI_AUTH=$(cat /run/secrets/openbao/password)
+    VALKEYCLI_AUTH=$(cat /run/secrets/openbao/sentinel-password)
     export VALKEYCLI_AUTH
-    ROLE=$(valkey-cli info replication | tr -d '\r' | awk -F: '$1=="role" {print $2}')
+    ROLE=$(valkey-cli --user sentinel info replication | tr -d '\r' | awk -F: '$1=="role" {print $2}')
     if [ "$ROLE" != "master" ]; then exit 0; fi
     DOMAIN="valkey-headless.valkey.svc.cluster.local"
     SELF="${POD_NAME}.${DOMAIN}"
@@ -109,7 +125,7 @@ data:
       if timeout 3 valkey-cli -h "$PEER" -p 26379 sentinel failover bedrock 2>/dev/null | grep -q OK; then break; fi
     done
     for i in $(seq 1 20); do
-      ROLE=$(valkey-cli info replication | tr -d '\r' | awk -F: '$1=="role" {print $2}')
+      ROLE=$(valkey-cli --user sentinel info replication | tr -d '\r' | awk -F: '$1=="role" {print $2}')
       if [ "$ROLE" != "master" ]; then exit 0; fi
       sleep 1
     done
@@ -138,13 +154,13 @@ metadata:
   name: valkey
   namespace: valkey
   labels:
-    app: valkey
+    app: valkey-proxy
 spec:
   selector:
-    app: valkey
+    app: valkey-proxy
   ports:
-    - name: sentinel
-      port: 26379
+    - name: valkey
+      port: 6379
 ---
 apiVersion: apps/v1
 kind: StatefulSet
@@ -341,3 +357,167 @@ spec:
   selector:
     matchLabels:
       app: valkey
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+automountServiceAccountToken: false
+---
+apiVersion: secrets-store.csi.x-k8s.io/v1
+kind: SecretProviderClass
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+spec:
+  provider: openbao
+  parameters:
+    openbaoAddress: https://openbao.openbao.svc:8200
+    openbaoCACertPath: /etc/bedrock/openbao-ca/ca.crt
+    roleName: valkey-proxy
+    audience: openbao
+    objects: |
+      - objectName: sentinel-password
+        secretPath: apps/data/valkey/sentinel
+        secretKey: password
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+data:
+  start.sh: |
+    set -eu
+    CHECK_PASS=$(cat /run/secrets/openbao/sentinel-password)
+    export CHECK_PASS
+    exec haproxy -W -db -f /etc/haproxy/haproxy.cfg
+  haproxy.cfg: |
+    global
+      log stdout format raw local0 info
+      maxconn 4096
+
+    defaults
+      mode tcp
+      log global
+      option tcplog
+      timeout connect 3s
+      timeout client 1h
+      timeout server 1h
+      timeout check 2s
+
+    resolvers cluster
+      parse-resolv-conf
+      hold valid 5s
+
+    frontend valkey
+      bind :6379
+      default_backend primary
+
+    backend primary
+      balance first
+      option tcp-check
+      tcp-check connect
+      tcp-check send "AUTH sentinel ${CHECK_PASS}\r\n"
+      tcp-check expect string +OK
+      tcp-check send "INFO replication\r\n"
+      tcp-check expect string role:master
+      tcp-check send "QUIT\r\n"
+      tcp-check expect string +OK
+      default-server check inter 1s fall 2 rise 2 resolvers cluster init-addr none on-marked-down shutdown-sessions
+      server valkey-0 valkey-0.valkey-headless.valkey.svc.cluster.local:6379
+      server valkey-1 valkey-1.valkey-headless.valkey.svc.cluster.local:6379
+      server valkey-2 valkey-2.valkey-headless.valkey.svc.cluster.local:6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+  labels:
+    app: valkey-proxy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: valkey-proxy
+  template:
+    metadata:
+      labels:
+        app: valkey-proxy
+    spec:
+      serviceAccountName: valkey-proxy
+      priorityClassName: bedrock-workload
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 99
+        runAsGroup: 99
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: valkey-proxy
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: haproxy
+          image: haproxy:3.4.9-alpine@sha256:ffa84b4c5b27c1d120340a90d2c1f4aa67c0fe4751903863d7253ef6249d4947
+          command: ["sh", "/etc/haproxy/start.sh"]
+          ports:
+            - name: valkey
+              containerPort: 6379
+          readinessProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 15
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/haproxy
+            - name: tmp
+              mountPath: /tmp
+            - name: openbao-secrets
+              mountPath: /run/secrets/openbao
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: valkey-proxy
+        - name: tmp
+          emptyDir: {}
+        - name: openbao-secrets
+          csi:
+            driver: secrets-store.csi.k8s.io
+            readOnly: true
+            volumeAttributes:
+              secretProviderClass: valkey-proxy
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: valkey-proxy
+  namespace: valkey
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: valkey-proxy

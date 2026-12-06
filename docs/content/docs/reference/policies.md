@@ -23,7 +23,7 @@ Files are in `tenant-workload/kyverno/`.
 
 | Registry | Allowed |
 |---|---|
-| Docker Hub | `grafana/*`, `falcosecurity/*`, `nats`, `valkey/valkey`, `dxflrs/garage`, `alpine/k8s` |
+| Docker Hub | `grafana/*`, `falcosecurity/*`, `nats`, `haproxy`, `valkey/valkey`, `dxflrs/garage`, `alpine/k8s` |
 | ghcr.io | `cloudnative-pg/*`, `opencost/*`, `stakater/reloader`, `sassendes/bedrock-failover` |
 | quay.io | `prometheus/*`, `prometheus-operator/*`, `strimzi/*`, `kiwigrid/k8s-sidecar`, `openbao/openbao`, `openbao/openbao-csi-provider` |
 | registry.k8s.io | `kube-state-metrics/kube-state-metrics`, `csi-secrets-store/driver`, `sig-storage/csi-node-driver-registrar`, `sig-storage/livenessprobe` |
