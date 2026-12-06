@@ -37,18 +37,7 @@ It sits on top of Kubernetes and turns a set of machines into a hardened product
 
 Every Bedrock cluster runs on RKE2 with its full set of platform services built in.
 
-```mermaid
-flowchart TB
-    OBS[Observability: Prometheus, Loki, Tempo, Grafana, InfluxDB] ~~~ RT[Runtime: Falco, Reloader]
-    DATA[Data: CloudNativePG, Garage S3, OpenBao]
-    BLK[Block storage: Longhorn]
-    ADM[Admission: Pod Security, Kyverno, ValidatingAdmissionPolicy]
-    NET[Network: Cilium, default deny, layer 7 rules, WireGuard]
-    K8S[RKE2 with CIS profile]
-    OBS --> DATA
-    RT --> DATA
-    DATA --> BLK --> ADM --> NET --> K8S
-```
+<p align="center"><img src="docs/static/images/architecture.svg" alt="bedrock architecture"></p>
 
 ### Platform components
 
