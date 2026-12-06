@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 570" width="960" height="570" font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="960" height="570" rx="16" fill="#0f1216"/>
+<text x="32" y="46" font-size="20" font-weight="600" fill="#e6edf3">Every bedrock cluster</text>
+<rect x="32" y="78" width="736" height="56" rx="10" fill="none" stroke="#3a3f47" stroke-width="1.5" stroke-dasharray="6 5"/>
+<text x="52" y="111.0" font-size="15" font-weight="600" fill="#e6edf3">Event buses</text>
+<text x="52" y="127.0" font-size="11" fill="#8b949e">optional</text>
+<text x="202" y="111.0" font-size="14" fill="#b6bec8">NATS JetStream · Valkey with Sentinel · Kafka on Strimzi</text>
+<rect x="32" y="144" width="736" height="56" rx="10" fill="#171b21" stroke="#2f353e" stroke-width="1.2"/>
+<text x="52" y="177.0" font-size="15" font-weight="600" fill="#e6edf3">Observability</text>
+<text x="202" y="177.0" font-size="14" fill="#b6bec8">Prometheus · Alertmanager · Loki · Tempo · Alloy · Grafana · InfluxDB</text>
+<rect x="32" y="210" width="736" height="56" rx="10" fill="#1a1f26" stroke="#2f353e" stroke-width="1.2"/>
+<text x="52" y="243.0" font-size="15" font-weight="600" fill="#e6edf3">Data</text>
+<text x="202" y="243.0" font-size="14" fill="#b6bec8">CloudNativePG with failover-basic · Garage S3 · OpenBao with its own PKI</text>
+<rect x="32" y="276" width="736" height="56" rx="10" fill="#1d232b" stroke="#2f353e" stroke-width="1.2"/>
+<text x="52" y="309.0" font-size="15" font-weight="600" fill="#e6edf3">Block storage</text>
+<text x="202" y="309.0" font-size="14" fill="#b6bec8">Longhorn, every volume encrypted with LUKS</text>
+<rect x="32" y="342" width="736" height="56" rx="10" fill="#20262f" stroke="#2f353e" stroke-width="1.2"/>
+<text x="52" y="375.0" font-size="15" font-weight="600" fill="#e6edf3">Admission</text>
+<text x="202" y="375.0" font-size="14" fill="#b6bec8">Kyverno · Pod Security · ValidatingAdmissionPolicy · registry allowlist</text>
+<rect x="32" y="408" width="736" height="56" rx="10" fill="#232a34" stroke="#2f353e" stroke-width="1.2"/>
+<text x="52" y="441.0" font-size="15" font-weight="600" fill="#e6edf3">Network</text>
+<text x="202" y="441.0" font-size="14" fill="#b6bec8">Cilium · default deny · layer 7 rules · WireGuard between nodes</text>
+<rect x="32" y="474" width="736" height="56" rx="10" fill="#0f2a33" stroke="#38bdf8" stroke-width="1.2"/>
+<text x="52" y="507.0" font-size="15" font-weight="600" fill="#e6edf3">Kubernetes</text>
+<text x="202" y="507.0" font-size="14" fill="#b6bec8">RKE2 with the CIS profile, secrets encryption, audit logging</text>
+<rect x="778" y="144" width="150" height="386" rx="10" fill="#171b21" stroke="#2f353e" stroke-width="1.2"/>
+<text x="853.0" y="297.0" font-size="15" font-weight="600" fill="#e6edf3" text-anchor="middle">Runtime</text>
+<text x="853.0" y="319.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">Falco on</text>
+<text x="853.0" y="341.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">every node</text>
+<text x="853.0" y="385.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">Reloader</text>
+</svg>
