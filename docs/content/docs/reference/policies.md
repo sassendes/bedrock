@@ -17,6 +17,7 @@ Files are in `tenant-workload/kyverno/`.
 | `registry-allowlist-strict` | Images come from an allowed publisher | `observability`, `node-agents`, `reloader` | Deny | Fail closed |
 | `registry-allowlist-data` | Images come from an allowed publisher | `garage`, `openbao`, `secrets-store`, `falco`, `nats`, `valkey`, `kafka`, `prometheus-operator`, `bedrock-failover` | Deny | Fail open |
 | `registry-allowlist-database` | Images come from an allowed publisher | Any namespace labelled `bedrockctl.com/database: "true"`, such as a replica added with `make add-replica` | Deny | Fail open |
+| `disallow-ephemeral-containers` | No ephemeral container is ever added to a pod, so `kubectl debug` is refused | all | Deny | Fail closed |
 | `restrict-priority-classes` | Reserved priority classes are used only where allowed | all | Deny | Fail open |
 
 ## Allowed image publishers
