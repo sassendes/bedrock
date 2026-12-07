@@ -3,40 +3,364 @@ kind: CiliumNetworkPolicy
 metadata:
   name: longhorn-system
   namespace: longhorn-system
-spec:
-  endpointSelector: {}
-  ingress:
-  - fromEndpoints:
-    - {}
-  - fromEntities:
-    - host
-    - remote-node
-    - kube-apiserver
-  - fromEndpoints:
-    - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
-        app.kubernetes.io/name: prometheus
-    toPorts:
-    - ports:
-      - port: '9500'
-        protocol: TCP
-      rules:
-        http:
-        - method: GET
-          path: '/metrics'
-  egress:
-  - toEndpoints:
-    - {}
-  - toEntities:
-    - kube-apiserver
-  - toEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: kube-system
-        k8s:k8s-app: kube-dns
-    toPorts:
-    - ports:
-      - port: '53'
-        protocol: ANY
-  - toEntities:
-    - host
-    - remote-node
+specs:
+  - description: the longhorn managers serve the api, the webhooks and the recovery backend and drive the instance managers and share managers
+    endpointSelector:
+      matchLabels:
+        app: longhorn-manager
+    ingress:
+      - fromEntities:
+          - kube-apiserver
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+              - port: "9501"
+                protocol: TCP
+              - port: "9502"
+                protocol: TCP
+              - port: "9503"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+          - matchLabels:
+              app: longhorn-csi-plugin
+          - matchLabels:
+              app: longhorn-driver-deployer
+          - matchLabels:
+              app: longhorn-ui
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              longhorn.io/component: share-manager
+        toPorts:
+          - ports:
+              - port: "9503"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app.kubernetes.io/name: prometheus
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: "/metrics"
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEntities:
+          - host
+          - remote-node
+      - toEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: instance-manager
+        toPorts:
+          - ports:
+              - port: "8500"
+                endPort: 8504
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: share-manager
+        toPorts:
+          - ports:
+              - port: "9600"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: backing-image-manager
+          - matchLabels:
+              longhorn.io/component: backing-image-data-source
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the instance managers run the engines and replicas, take orders from the managers and move volume data between nodes
+    endpointSelector:
+      matchLabels:
+        longhorn.io/component: instance-manager
+    ingress:
+      - fromEntities:
+          - host
+          - remote-node
+      - fromEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "8500"
+                endPort: 8504
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              longhorn.io/component: instance-manager
+        toPorts:
+          - ports:
+              - port: "10000"
+                endPort: 20000
+                protocol: TCP
+    egress:
+      - toEntities:
+          - host
+          - remote-node
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: instance-manager
+        toPorts:
+          - ports:
+              - port: "10000"
+                endPort: 20000
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the csi plugin mounts volumes for the kubelet and asks the managers to attach them
+    endpointSelector:
+      matchLabels:
+        app: longhorn-csi-plugin
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "9808"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEntities:
+          - host
+          - remote-node
+      - toEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: share-manager
+        toPorts:
+          - ports:
+              - port: "2049"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the csi sidecars only talk to the api server and reach the plugin through its socket on the node
+    endpointSelector:
+      matchExpressions:
+        - key: app
+          operator: In
+          values:
+            - csi-attacher
+            - csi-provisioner
+            - csi-resizer
+            - csi-snapshotter
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the driver deployer waits for the manager api and installs the csi driver
+    endpointSelector:
+      matchLabels:
+        app: longhorn-driver-deployer
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the global manager runs leader elected controllers against the api server and answers its probes
+    endpointSelector:
+      matchLabels:
+        app: longhorn-global-manager
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "9505"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the longhorn ui is reached through port-forward and proxies to the manager api
+    endpointSelector:
+      matchLabels:
+        app: longhorn-ui
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+    egress:
+      - toEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9500"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the share managers serve nfs for rwx volumes and report to the recovery backend
+    endpointSelector:
+      matchLabels:
+        longhorn.io/component: share-manager
+    ingress:
+      - fromEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "2049"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              app: longhorn-csi-plugin
+        toPorts:
+          - ports:
+              - port: "2049"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9600"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "9503"
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the backing image managers and data sources answer the managers and sync between nodes
+    endpointSelector:
+      matchExpressions:
+        - key: longhorn.io/component
+          operator: In
+          values:
+            - backing-image-manager
+            - backing-image-data-source
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              app: longhorn-manager
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              longhorn.io/component: backing-image-manager
+          - matchLabels:
+              longhorn.io/component: backing-image-data-source
+        toPorts:
+          - ports:
+              - port: "8000"
+                endPort: 8001
+                protocol: TCP
+    egress:
+      - toEndpoints:
+          - matchLabels:
+              longhorn.io/component: backing-image-manager
+          - matchLabels:
+              longhorn.io/component: backing-image-data-source
+        toPorts:
+          - ports:
+              - port: "8000"
+                endPort: 8001
+                protocol: TCP
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY

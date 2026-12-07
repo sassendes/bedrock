@@ -9,17 +9,17 @@ Inside a tenant, Cilium handles every packet between pods. It does three jobs: i
 
 ## Default deny
 
-A cluster-wide policy selects every pod in every namespace. Once a pod is selected by any policy, Cilium drops all traffic to and from it that no policy allows. The cluster-wide policy allows only two things: anything from the node itself and DNS lookups to the cluster DNS server.
+A cluster-wide policy selects every pod in every namespace with no exception. Once a pod is selected by any policy, Cilium drops all traffic to and from it that no policy allows. The cluster-wide policy allows one thing only: DNS lookups to the cluster DNS server. Nothing comes in, not even from the node.
 
-Cilium adds rules together, so that node allow would cancel any namespace that limits the node to a few ports. Those namespaces carry `bedrockctl.com/host-limited: "true"`. They are left out of the cluster-wide policy and carry the same deny by default in their own: `observability`, `falco`, `node-agents`, `reloader`, `garage`, `openbao`, `bedrock-failover`, and every namespace labelled `bedrockctl.com/database: "true"`, which includes a replica added later.
+The cluster-wide policy selects only endpoints that carry a namespace label, which every pod does. Cilium's own health and ingress endpoints carry none, so they are left alone and `cilium-health` keeps working.
 
-Each namespace then has its own `CiliumNetworkPolicy` that adds the flows its components need. Policies only add allows, so a namespace without its own policy is closed, not open. The bootstrap checks this at the end of every deploy and fails if any namespace running pods has no policy.
+Each pod then gets its own rules in its namespace's `CiliumNetworkPolicy`. Every rule selects pods by their own labels and never the whole namespace, so a pod gets only the flows it needs. Kubelet probes are opened per pod on the probe ports that pod declares. Policies only add allows, so a pod no rule selects is closed. The bootstrap checks at the end of every deploy that every namespace running pods has a policy of its own.
 
-{{< diagram "netpol-model" "Two layers of policy. The cluster-wide policy closes everything; namespace policies open named flows." >}}
+{{< diagram "netpol-model" "Two layers of policy. The cluster-wide policy closes everything; pod rules open named flows." >}}
 
 ## Flows are pinned on both sides
 
-A flow between two components is allowed in two places: the sender's egress rule names the receiver, and the receiver's ingress rule names the sender. Both sides use labels on the exact pods. A peer in another namespace is named by that namespace's `bedrockctl.com/role` label plus the pod's labels. For example, Loki writes chunks to Garage on port 3900:
+A flow between two components is allowed in two places: the sender's egress rule names the receiver, and the receiver's ingress rule names the sender. Both sides use labels on the exact pods. A peer in another namespace is named by the namespace name (`k8s:io.kubernetes.pod.namespace`) plus the pod's labels, so a rule reaches only that pod in that namespace. A database peer is named by the `bedrockctl.com/database` namespace label instead, so a replica added later is covered the moment its namespace exists. For example, Loki writes chunks to Garage on port 3900:
 
 - the Loki policy in `observability` allows egress to pods in `garage` on 3900
 - the Garage policy allows ingress on 3900 only from the Loki and Tempo pods and the database clusters

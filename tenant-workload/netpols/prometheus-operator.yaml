@@ -4,15 +4,12 @@ metadata:
   name: prometheus-operator
   namespace: prometheus-operator
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus-operator
   ingress:
-  - fromEndpoints:
-    - {}
-  - fromEntities:
-    - host
+  - {}
   egress:
-  - toEndpoints:
-    - {}
   - toEntities:
     - kube-apiserver
   - toEndpoints:

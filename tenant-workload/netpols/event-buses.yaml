@@ -4,15 +4,31 @@ metadata:
   name: nats
   namespace: nats
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchLabels:
+      app: nats
   ingress:
-  - fromEndpoints:
-    - {}
   - fromEntities:
     - host
+    toPorts:
+    - ports:
+      - port: '8222'
+        protocol: TCP
+  - fromEndpoints:
+    - matchLabels:
+        app: nats
+    toPorts:
+    - ports:
+      - port: '6222'
+        protocol: TCP
   egress:
   - toEndpoints:
-    - {}
+    - matchLabels:
+        app: nats
+    toPorts:
+    - ports:
+      - port: '6222'
+        protocol: TCP
   - toEndpoints:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: kube-system
@@ -105,23 +121,118 @@ kind: CiliumNetworkPolicy
 metadata:
   name: kafka
   namespace: kafka
-spec:
-  endpointSelector: {}
-  ingress:
-  - fromEndpoints:
-    - {}
-  - fromEntities:
-    - host
-  egress:
-  - toEndpoints:
-    - {}
-  - toEntities:
-    - kube-apiserver
-  - toEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: kube-system
-        k8s:k8s-app: kube-dns
-    toPorts:
-    - ports:
-      - port: '53'
-        protocol: ANY
+specs:
+  - description: the strimzi cluster operator manages the brokers through the api server, the control plane, replication and agent ports
+    endpointSelector:
+      matchLabels:
+        strimzi.io/kind: cluster-operator
+    ingress:
+    - fromEntities:
+      - host
+      toPorts:
+      - ports:
+        - port: '8080'
+          protocol: TCP
+    egress:
+    - toEntities:
+      - kube-apiserver
+    - toEndpoints:
+      - matchLabels:
+          strimzi.io/name: kafka-kafka
+      toPorts:
+      - ports:
+        - port: '9090'
+          protocol: TCP
+        - port: '9091'
+          protocol: TCP
+        - port: '8443'
+          protocol: TCP
+    - toEndpoints:
+      - matchLabels:
+          k8s:io.kubernetes.pod.namespace: kube-system
+          k8s:k8s-app: kube-dns
+      toPorts:
+      - ports:
+        - port: '53'
+          protocol: ANY
+  - description: the kafka brokers talk to each other on the control plane and replication ports and answer the operator and the entity operator
+    endpointSelector:
+      matchLabels:
+        strimzi.io/name: kafka-kafka
+    ingress:
+    - fromEndpoints:
+      - matchLabels:
+          strimzi.io/name: kafka-kafka
+      - matchLabels:
+          strimzi.io/kind: cluster-operator
+      toPorts:
+      - ports:
+        - port: '9090'
+          protocol: TCP
+    - fromEndpoints:
+      - matchLabels:
+          strimzi.io/name: kafka-kafka
+      - matchLabels:
+          strimzi.io/kind: cluster-operator
+      - matchLabels:
+          strimzi.io/name: kafka-entity-operator
+      toPorts:
+      - ports:
+        - port: '9091'
+          protocol: TCP
+    - fromEndpoints:
+      - matchLabels:
+          strimzi.io/kind: cluster-operator
+      toPorts:
+      - ports:
+        - port: '8443'
+          protocol: TCP
+    egress:
+    - toEndpoints:
+      - matchLabels:
+          strimzi.io/name: kafka-kafka
+      toPorts:
+      - ports:
+        - port: '9090'
+          protocol: TCP
+        - port: '9091'
+          protocol: TCP
+    - toEndpoints:
+      - matchLabels:
+          k8s:io.kubernetes.pod.namespace: kube-system
+          k8s:k8s-app: kube-dns
+      toPorts:
+      - ports:
+        - port: '53'
+          protocol: ANY
+  - description: the entity operator manages topics and users through the api server and the replication port
+    endpointSelector:
+      matchLabels:
+        strimzi.io/name: kafka-entity-operator
+    ingress:
+    - fromEntities:
+      - host
+      toPorts:
+      - ports:
+        - port: '8080'
+          protocol: TCP
+        - port: '8081'
+          protocol: TCP
+    egress:
+    - toEntities:
+      - kube-apiserver
+    - toEndpoints:
+      - matchLabels:
+          strimzi.io/name: kafka-kafka
+      toPorts:
+      - ports:
+        - port: '9091'
+          protocol: TCP
+    - toEndpoints:
+      - matchLabels:
+          k8s:io.kubernetes.pod.namespace: kube-system
+          k8s:k8s-app: kube-dns
+      toPorts:
+      - ports:
+        - port: '53'
+          protocol: ANY

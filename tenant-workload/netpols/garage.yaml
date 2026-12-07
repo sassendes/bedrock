@@ -4,8 +4,10 @@ metadata:
   name: garage
   namespace: garage
 specs:
-  - description: every pod in garage, deny by default
-    endpointSelector: {}
+  - description: garage nodes
+    endpointSelector:
+      matchLabels:
+        app: garage
     ingress:
       - fromEntities:
           - host
@@ -13,22 +15,6 @@ specs:
           - ports:
               - port: "3900"
                 protocol: TCP
-    egress:
-      - toEndpoints:
-          - matchLabels:
-              k8s:io.kubernetes.pod.namespace: kube-system
-              k8s:k8s-app: kube-dns
-        toPorts:
-          - ports:
-              - port: "53"
-                protocol: ANY
-      - toEntities:
-          - kube-apiserver
-  - description: garage nodes
-    endpointSelector:
-      matchLabels:
-        app: garage
-    ingress:
       - fromEndpoints:
           - matchLabels:
               app: garage
@@ -53,7 +39,7 @@ specs:
                   path: "/v2/(CreateBucket|CreateKey|AllowBucketKey|DeleteKey)(\\?.*)?"
       - fromEndpoints:
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+              k8s:io.kubernetes.pod.namespace: observability
               app: blackbox-exporter
         toPorts:
           - ports:
@@ -65,7 +51,7 @@ specs:
                   path: "/health"
       - fromEndpoints:
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+              k8s:io.kubernetes.pod.namespace: observability
               app.kubernetes.io/name: prometheus
         toPorts:
           - ports:
@@ -77,10 +63,10 @@ specs:
                   path: "/metrics"
       - fromEndpoints:
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+              k8s:io.kubernetes.pod.namespace: observability
               app: loki
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+              k8s:io.kubernetes.pod.namespace: observability
               app: tempo
           - matchLabels:
               k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/database: "true"
@@ -97,6 +83,16 @@ specs:
     egress:
       - toEndpoints:
           - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
               app: garage
         toPorts:
           - ports:
@@ -107,6 +103,16 @@ specs:
       matchLabels:
         app: garage-init
     egress:
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+      - toEntities:
+          - kube-apiserver
       - toEndpoints:
           - matchLabels:
               app: garage

@@ -4,8 +4,16 @@ metadata:
   name: bedrock-failover
   namespace: bedrock-failover
 specs:
-  - description: every failover pod, kubelet probes and prometheus in, apiserver and dns out
-    endpointSelector: {}
+  - description: every failover-basic pod, kubelet probes and prometheus in, apiserver and dns out
+    endpointSelector:
+      matchExpressions:
+        - key: app.kubernetes.io/name
+          operator: In
+          values:
+            - bedrock-observer
+            - bedrock-verifier
+            - bedrock-decider
+            - bedrock-checker
     ingress:
       - fromEntities:
           - host
@@ -15,7 +23,7 @@ specs:
                 protocol: TCP
       - fromEndpoints:
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+              k8s:io.kubernetes.pod.namespace: observability
               app.kubernetes.io/name: prometheus
         toPorts:
           - ports:

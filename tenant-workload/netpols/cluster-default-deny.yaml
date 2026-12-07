@@ -3,8 +3,11 @@ kind: CiliumClusterwideNetworkPolicy
 metadata:
   name: cluster-default-deny
 spec:
-  description: every pod in every namespace is deny by default in both directions and may only reach cluster dns. Each pod opens the rest in its own policy
-  endpointSelector: {}
+  description: every pod in every namespace is deny by default in both directions and may only reach cluster dns. Each pod opens the rest in its own policy. Only pods carry a namespace label, so cilium's own health and ingress endpoints are left alone
+  endpointSelector:
+    matchExpressions:
+      - key: k8s:io.kubernetes.pod.namespace
+        operator: Exists
   ingress:
     - {}
   egress:

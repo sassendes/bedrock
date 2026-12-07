@@ -31,9 +31,9 @@ Default service accounts in every namespace have `automountServiceAccountToken: 
 
 ## Namespace labels
 
-Every namespace bedrock creates carries `bedrockctl.com/role` set to its own name. Network policies name a peer in another namespace by this label and the pod's own labels. Moving a component to a new namespace means moving the role label with it.
+Every namespace bedrock creates carries `bedrockctl.com/role` set to its own name. Network policies no longer read it: a peer in another namespace is named by the namespace name and the pod's own labels, since a label on a namespace can be copied onto another one and a name cannot. Moving a component to a new namespace means updating the policies that name it.
 
-A namespace whose own policy limits the node to named ports carries `bedrockctl.com/host-limited: "true"`. The cluster-wide default deny leaves those namespaces out.
+Some namespaces still carry `bedrockctl.com/host-limited: "true"`. The cluster-wide default deny no longer reads it: it covers every namespace and lets nothing in, so no namespace needs to be left out.
 
 ## Priority classes
 

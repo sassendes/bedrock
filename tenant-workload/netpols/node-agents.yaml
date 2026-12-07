@@ -4,11 +4,13 @@ metadata:
   name: node-agents
   namespace: node-agents
 spec:
-  endpointSelector: {}
+  endpointSelector:
+    matchLabels:
+      app: alloy
   ingress:
   - fromEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+        k8s:io.kubernetes.pod.namespace: observability
         app.kubernetes.io/name: prometheus
     toPorts:
     - ports:
@@ -31,7 +33,7 @@ spec:
         protocol: ANY
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+        k8s:io.kubernetes.pod.namespace: observability
         app: loki
     toPorts:
     - ports:
@@ -39,7 +41,7 @@ spec:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
+        k8s:io.kubernetes.pod.namespace: observability
         app: tempo
     toPorts:
     - ports:

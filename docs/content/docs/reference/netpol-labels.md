@@ -7,7 +7,7 @@ description: "The pod labels the network policies select on. Changing one of the
 
 Cilium policies pick pods by label. If a pod loses one of the labels below, or a new pod is deployed without it, the policies stop recognising it and its traffic is dropped. Before relabelling a bedrock workload, find it here and update the policies in `tenant-workload/netpols/` at the same time.
 
-A peer in another namespace is a namespace label and a pod label together. Namespaces bedrock creates are named by `k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role`. Namespaces created by RKE2 or an upstream bundle (`kube-system`, `kyverno`, `cnpg-system`) are named by `k8s:io.kubernetes.pod.namespace`.
+Every rule selects pods by their own labels, never a whole namespace. A peer in another namespace is the namespace name (`k8s:io.kubernetes.pod.namespace`) and a pod label together. Database peers are the `k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/database: "true"` namespace label and a pod label, so a replica added later is covered.
 
 ## Labels selected inside a namespace
 
@@ -32,8 +32,29 @@ These labels pick which pods a rule applies to.
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-observer` | Both observer DaemonSets | `tenant-workload/failover/failover-basic/netpol.yaml` |
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-verifier` | The verifier | `tenant-workload/failover/failover-basic/netpol.yaml` |
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-checker` | The checker | `tenant-workload/failover/failover-basic/netpol.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-decider` | The deciders | `tenant-workload/failover/failover-basic/netpol.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-beatstore` | The beatstores | `bedrock-beatstore.yaml` |
+| `observability` | `app: influxdb` | InfluxDB | `observability.yaml` |
+| `node-agents` | `app: alloy` | Alloy | `node-agents.yaml` |
+| `falco` | `app: falco` | Falco | `falco.yaml` |
+| `reloader` | `app: reloader` | Reloader | `reloader.yaml` |
+| `prometheus-operator` | `app.kubernetes.io/name: prometheus-operator` | The Prometheus operator | `prometheus-operator.yaml` |
+| `cnpg-system` | `app.kubernetes.io/name: cloudnative-pg` | The CloudNativePG operator | `cnpg-sys.yaml` |
+| `kyverno` | `app.kubernetes.io/component` (`admission-controller`, `background-controller`, `cleanup-controller`, `reports-controller`) | The four Kyverno controllers | `kyverno.yaml` |
+| `cluster-N` | `cnpg.io/podRole: instance` | The PostgreSQL instances | `cluster-N.yaml`, `database/replica/netpol.yaml.j2` |
+| `cluster-N` | `cnpg.io/podRole: pooler` | The poolers | `cluster-N.yaml`, `database/replica/netpol.yaml.j2` |
+| `cluster-N` | `cnpg.io/jobRole` (any value) | CloudNativePG init, join and recovery jobs | `cluster-N.yaml`, `database/replica/netpol.yaml.j2` |
+| `nats` | `app: nats` | NATS | `event-buses.yaml` |
+| `valkey` | `app: valkey`, `app: valkey-proxy` | Valkey and its proxy | `event-buses.yaml` |
+| `kafka` | `strimzi.io/kind: cluster-operator` | The Strimzi cluster operator | `event-buses.yaml` |
+| `kafka` | `strimzi.io/name: kafka-kafka` | The Kafka brokers | `event-buses.yaml` |
+| `kafka` | `strimzi.io/name: kafka-entity-operator` | The entity operator | `event-buses.yaml` |
+| `longhorn-system` | `app` (`longhorn-manager`, `longhorn-csi-plugin`, `longhorn-driver-deployer`, `longhorn-global-manager`, `longhorn-ui`, `csi-attacher`, `csi-provisioner`, `csi-resizer`, `csi-snapshotter`) | The Longhorn deployments and DaemonSets | `longhorn-system.yaml` |
+| `longhorn-system` | `longhorn.io/component` (`instance-manager`, `share-manager`, `backing-image-manager`, `backing-image-data-source`) | Pods the Longhorn manager creates | `longhorn-system.yaml` |
+| `kube-system` | `k8s-app` (`kube-dns-autoscaler`, `hubble-relay`, `hubble-ui`), `app: rke2-metrics-server`, `app.kubernetes.io/name: rke2-snapshot-controller` | The RKE2 components on the pod network | `kube-system.yaml` |
+| `kube-system` | `helmcharts.helm.cattle.io/chart` (any value) | The RKE2 chart install jobs | `kube-system.yaml` |
 
-The other namespaces apply one policy to every pod in them, so their pods need no particular label.
+A pod that carries none of these labels gets only DNS. The Longhorn engine image pods and the database PKI holder have no rule of their own on purpose, since they use no network.
 
 ## Labels other namespaces rely on
 

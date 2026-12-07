@@ -3,51 +3,140 @@ kind: CiliumNetworkPolicy
 metadata:
   name: kyverno
   namespace: kyverno
-spec:
-  endpointSelector: {}
-  ingress:
-  - fromEndpoints:
-    - {}
-  - fromEntities:
-    - host
-  - fromEntities:
-    - kube-apiserver
-    - host
-    - remote-node
-    toPorts:
-    - ports:
-      - port: '9443'
-        protocol: TCP
-  - fromEndpoints:
-    - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
-        app: blackbox-exporter
-    toPorts:
-    - ports:
-      - port: '9443'
-        protocol: TCP
-  - fromEndpoints:
-    - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: observability
-        app.kubernetes.io/name: prometheus
-    toPorts:
-    - ports:
-      - port: '8000'
-        protocol: TCP
-      rules:
-        http:
-        - method: GET
-          path: '/metrics'
-  egress:
-  - toEndpoints:
-    - {}
-  - toEntities:
-    - kube-apiserver
-  - toEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: kube-system
-        k8s:k8s-app: kube-dns
-    toPorts:
-    - ports:
-      - port: '53'
-        protocol: ANY
+specs:
+  - description: the admission controller answers the api server webhooks, its probes, the blackbox certificate check and prometheus
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/component: admission-controller
+    ingress:
+      - fromEntities:
+          - kube-apiserver
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "9443"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app: blackbox-exporter
+        toPorts:
+          - ports:
+              - port: "9443"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app.kubernetes.io/name: prometheus
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: "/metrics"
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the cleanup controller answers its webhook and probes and prometheus
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/component: cleanup-controller
+    ingress:
+      - fromEntities:
+          - kube-apiserver
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "9443"
+                protocol: TCP
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app.kubernetes.io/name: prometheus
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: "/metrics"
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the background controller only answers prometheus
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/component: background-controller
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app.kubernetes.io/name: prometheus
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: "/metrics"
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY
+  - description: the reports controller only answers prometheus
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/component: reports-controller
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app.kubernetes.io/name: prometheus
+        toPorts:
+          - ports:
+              - port: "8000"
+                protocol: TCP
+            rules:
+              http:
+                - method: GET
+                  path: "/metrics"
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: kube-system
+              k8s:k8s-app: kube-dns
+        toPorts:
+          - ports:
+              - port: "53"
+                protocol: ANY

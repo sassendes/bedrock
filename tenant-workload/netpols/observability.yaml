@@ -4,41 +4,17 @@ metadata:
   name: observability
   namespace: observability
 specs:
-- description: every pod in observability, deny by default
-  endpointSelector: {}
-  ingress:
-  - fromEntities:
-    - host
-    toPorts:
-    - ports:
-      - port: '3000'
-        protocol: TCP
-      - port: '3100'
-        protocol: TCP
-      - port: '3200'
-        protocol: TCP
-      - port: '9003'
-        protocol: TCP
-      - port: '9090'
-        protocol: TCP
-      - port: '9093'
-        protocol: TCP
-      - port: '8181'
-        protocol: TCP
-  egress:
-  - toEndpoints:
-    - matchLabels:
-        k8s:io.kubernetes.pod.namespace: kube-system
-        k8s:k8s-app: kube-dns
-    toPorts:
-    - ports:
-      - port: '53'
-        protocol: ANY
 - description: prometheus
   endpointSelector:
     matchLabels:
       app.kubernetes.io/name: prometheus
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '9090'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app: grafana
@@ -127,7 +103,7 @@ specs:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: falco
+        k8s:io.kubernetes.pod.namespace: falco
         app: falco
     toPorts:
     - ports:
@@ -177,20 +153,29 @@ specs:
   - toEndpoints:
     - matchLabels:
         k8s:io.kubernetes.pod.namespace: kyverno
+        app.kubernetes.io/part-of: kyverno
     toPorts:
     - ports:
       - port: '8000'
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: bedrock-failover
+        k8s:io.kubernetes.pod.namespace: bedrock-failover
+      matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values:
+        - bedrock-observer
+        - bedrock-verifier
+        - bedrock-decider
+        - bedrock-checker
     toPorts:
     - ports:
       - port: '9090'
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: longhorn-system
+        k8s:io.kubernetes.pod.namespace: longhorn-system
         app: longhorn-manager
     toPorts:
     - ports:
@@ -198,7 +183,7 @@ specs:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: garage
+        k8s:io.kubernetes.pod.namespace: garage
         app: garage
     toPorts:
     - ports:
@@ -214,7 +199,7 @@ specs:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: node-agents
+        k8s:io.kubernetes.pod.namespace: node-agents
         app: alloy
     toPorts:
     - ports:
@@ -232,6 +217,12 @@ specs:
     matchLabels:
       app.kubernetes.io/name: alertmanager
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '9093'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app.kubernetes.io/name: prometheus
@@ -272,6 +263,12 @@ specs:
     matchLabels:
       app: grafana
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '3000'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app: blackbox-exporter
@@ -318,6 +315,12 @@ specs:
     matchLabels:
       app: loki
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '3100'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app: loki
@@ -356,7 +359,7 @@ specs:
           path: '/api/prom/rules(/[^?]*)?(\?.*)?'
   - fromEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: node-agents
+        k8s:io.kubernetes.pod.namespace: node-agents
         app: alloy
     toPorts:
     - ports:
@@ -411,7 +414,8 @@ specs:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: garage
+        k8s:io.kubernetes.pod.namespace: garage
+        app: garage
     toPorts:
     - ports:
       - port: '3900'
@@ -421,6 +425,12 @@ specs:
     matchLabels:
       app: tempo
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '3200'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app: grafana
@@ -464,7 +474,7 @@ specs:
           path: '/metrics'
   - fromEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: node-agents
+        k8s:io.kubernetes.pod.namespace: node-agents
         app: alloy
     toPorts:
     - ports:
@@ -477,7 +487,8 @@ specs:
   egress:
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: garage
+        k8s:io.kubernetes.pod.namespace: garage
+        app: garage
     toPorts:
     - ports:
       - port: '3900'
@@ -487,6 +498,12 @@ specs:
     matchLabels:
       app: influxdb
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '8181'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app: grafana
@@ -510,6 +527,14 @@ specs:
     matchLabels:
       app: opencost
   ingress:
+  - fromEntities:
+    - host
+    toPorts:
+    - ports:
+      - port: '9003'
+        protocol: TCP
+      - port: '9090'
+        protocol: TCP
   - fromEndpoints:
     - matchLabels:
         app.kubernetes.io/name: prometheus
@@ -613,7 +638,8 @@ specs:
           path: /health
   - toEndpoints:
     - matchLabels:
-        k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: garage
+        k8s:io.kubernetes.pod.namespace: garage
+        app: garage
     toPorts:
     - ports:
       - port: '3903'

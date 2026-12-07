@@ -4,8 +4,10 @@ metadata:
   name: openbao
   namespace: openbao
 specs:
-  - description: every pod in openbao, deny by default
-    endpointSelector: {}
+  - description: openbao probes from the node and dns
+    endpointSelector:
+      matchLabels:
+        app: openbao
     ingress:
       - fromEntities:
           - host
@@ -53,7 +55,7 @@ specs:
     ingress:
       - fromEndpoints:
           - matchLabels:
-              k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/role: secrets-store
+              k8s:io.kubernetes.pod.namespace: secrets-store
               app.kubernetes.io/name: openbao-csi-provider
         toPorts:
           - ports:

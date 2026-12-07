@@ -12,8 +12,7 @@ Everything not listed here is dropped. Each row is allowed in both the source's 
 | From | To | Port |
 |---|---|---|
 | Any pod | CoreDNS in `kube-system` | 53 TCP and UDP |
-| The node | Any pod in a namespace covered by the cluster-wide policy | any |
-| The node (kubelet probes) | Pods in the namespaces that limit the node themselves: `observability`, `falco`, `node-agents`, `reloader`, `garage`, `openbao`, `bedrock-failover` and the database namespaces | only their probe and named ports |
+| The node (kubelet probes) | Each pod that declares probes | only that pod's probe ports |
 
 ## Metrics collection
 
@@ -78,10 +77,14 @@ A database namespace is any namespace labelled `bedrockctl.com/database: "true"`
 | From | To | Port |
 |---|---|---|
 | Database instances | Database instances in any other database namespace (streaming replication, either way) | 5432 |
-| Database instances and backup jobs | Garage S3 (WAL and base backups) | 3900 |
+| Database instances | Instances of the same cluster (CloudNativePG isolation check) | 8000 |
+| Poolers | Instances of the same cluster | 5432 |
+| CloudNativePG jobs (`cnpg.io/jobRole`) | Garage S3, database instances | 3900, 5432 |
+| Database instances and CloudNativePG jobs | Garage S3 (WAL and base backups) | 3900 |
 | CloudNativePG operator | Database instances | 8000 |
-| Database instances | Kubernetes API | any |
+| Database instances, poolers, CloudNativePG jobs | Kubernetes API | any |
 | The nodes | Database instances | 8000, 5432 |
+| The nodes | Poolers | 5432 |
 
 ## Failover controller
 
@@ -127,3 +130,40 @@ A database namespace is any namespace labelled `bedrockctl.com/database: "true"`
 | From | To | Port |
 |---|---|---|
 | Kyverno, prometheus-operator, Longhorn, Strimzi, Reloader, Alloy, kube-state-metrics | Kubernetes API | any |
+
+## Cluster services in kube-system
+
+| From | To | Port |
+|---|---|---|
+| Any pod | CoreDNS | 53 TCP and UDP |
+| CoreDNS, CoreDNS autoscaler, metrics-server, snapshot controller, Hubble UI, RKE2 install jobs | Kubernetes API | any |
+| Kubernetes API, the nodes | metrics-server | 10250 |
+| metrics-server | Kubelets on the nodes | 10250 |
+| Hubble UI | Hubble relay | 4245 |
+| Hubble relay | Cilium agents on the nodes | 4244 |
+
+## Longhorn
+
+| From | To | Port |
+|---|---|---|
+| Kubernetes API, the nodes | Longhorn manager (API, webhooks, recovery backend) | 9500 to 9503 |
+| Longhorn managers, CSI plugin, driver deployer, UI | Longhorn manager API | 9500 |
+| Longhorn manager | Instance managers | 8500 to 8504 |
+| Instance managers | Instance managers (volume data between nodes) | 10000 to 20000 |
+| The nodes | Instance managers (iSCSI and the rest of the data path) | any |
+| Longhorn manager | Share managers | 9600 |
+| CSI plugin, the nodes | Share managers (NFS for RWX volumes) | 2049 |
+| Share managers | Longhorn manager (recovery backend) | 9503 |
+| Longhorn manager | Backing image managers and data sources | 8000 |
+| Longhorn manager, instance managers, CSI plugin | The nodes | any |
+
+## Event buses
+
+| From | To | Port |
+|---|---|---|
+| NATS | NATS (cluster routes) | 6222 |
+| Valkey | Valkey (replication and Sentinel) | 6379, 26379 |
+| valkey-proxy | Valkey | 6379 |
+| Kafka brokers | Kafka brokers (control plane and replication) | 9090, 9091 |
+| Strimzi cluster operator | Kafka brokers | 9090, 9091, 8443 |
+| Strimzi entity operator | Kafka brokers | 9091 |
