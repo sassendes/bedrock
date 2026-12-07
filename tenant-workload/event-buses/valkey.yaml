@@ -73,11 +73,11 @@ data:
     dir /data
     appendonly yes
     appendfsync everysec
-    maxmemory 768mb
+    maxmemory 512mb
     maxmemory-policy volatile-lru
     user default off
     user replica on >${REPLICA_PASS} resetchannels -@all +psync +replconf +ping
-    user sentinel on >${SENTINEL_PASS} allchannels -@all +multi +exec +ping +info +role +publish +subscribe +slaveof +replicaof +config|rewrite +client|setname +client|kill +script|kill
+    user sentinel on >${SENTINEL_PASS} allchannels -@all +multi +exec +ping +info +role +publish +subscribe +slaveof +replicaof +config|rewrite +client|setname +client|kill +client|pause +client|unpause +failover +script|kill
     user app on >${APP_PASS} resetchannels ~* -@all +@string +@hash +@list +@set +@sortedset +@bitmap +@hyperloglog +@geo +@transaction +@connection +del +unlink +exists +expire +pexpire +expireat +pexpireat +ttl +pttl +persist +type +rename +renamenx +scan -@blocking -@scripting -@pubsub -@dangerous
     primaryuser replica
     primaryauth ${REPLICA_PASS}
