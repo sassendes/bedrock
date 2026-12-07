@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/store"
 )
 
 func srvSetup(t *testing.T) (*store.Store, *ring.Ring, ed25519.PrivateKey) {

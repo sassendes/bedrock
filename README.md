@@ -97,11 +97,11 @@ Bedrock ships its own PostgreSQL failover.
 >
 > A whole PostgreSQL cluster was killed. Cluster-2 took writes 57 seconds later with zero bytes lost.
 
-**Next for failover-basic:** a sidecar that fences a cut off primary by itself, the beatstore as one more witness, and a court in place of the observers' vote. Each observer presents its evidence and a judge rules on it against a locked constitution. The beatstore is built and the first TLA+ models of the court exist.
+**failover-advanced** is failover-basic plus a sidecar that fences a cut off primary by itself, the beatstore as one more witness, and a court in place of the observers' vote. Each observer presents its evidence and a judge rules on it against a locked constitution. The beatstore is built and the first TLA+ models of the court exist.
 
 **failover-full** comes with the engine. It moves a whole cluster to its DR site when the cluster or the site is lost.
 
-Both live in [`failover/`](failover/).
+failover-basic and failover-advanced live in [`failover/`](failover/).
 
 ## Repository layout
 
@@ -118,7 +118,7 @@ tenant-workload/event-buses/     NATS, Valkey, Kafka
 tenant-workload/openbao/         OpenBao, three pods on raft
 tenant-workload/secrets/         the Longhorn encryption settings, the key itself is made by the bootstrap
 failover/failover-basic/         the failover controller: Go code, Dockerfile, TLA+ models
-failover/failover-full/          the beatstore and the TLA+ models for the court
+failover/failover-advanced/      the beatstore and the TLA+ models for the court
 .github/workflows/               builds the failover and beatstore images and the docs site
 docs/                            the documentation site
 reports/                         the CIS benchmark report

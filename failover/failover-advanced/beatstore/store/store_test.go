@@ -5,7 +5,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/beat"
 )
 
 func newBeat(writer string, seq int64) beat.Beat {

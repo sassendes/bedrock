@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/server"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/server"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/store"
 )
 
 type repHit struct {

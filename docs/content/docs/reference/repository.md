@@ -23,7 +23,7 @@ description: "Where each part of a tenant lives in the repository."
 | `tenant-workload/secrets/` | The Longhorn encryption settings. The key itself is made by the bootstrap |
 | `tenant-workload/bootstrap/dependencies/` | Controller setup |
 | `failover/failover-basic/` | The failover controller's Go code, its Dockerfile and its TLA+ models |
-| `failover/failover-full/` | failoverd's TLA+ models |
+| `failover/failover-advanced/` | the beatstore and the TLA+ models for the court |
 | `.github/workflows/` | Builds and publishes the failover controller's image |
 | `docs/` | This documentation site |
 | `reports/` | The CIS 1.9 self-assessment |

@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/beat"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/beat"
 )
 
 const (

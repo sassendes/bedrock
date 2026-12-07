@@ -44,7 +44,7 @@ specs:
           - ports:
               - port: "8443"
                 protocol: TCP
-  - description: the failover-full writers and readers reach the component port
+  - description: the failover-advanced writers and readers reach the component port
     endpointSelector:
       matchLabels:
         app.kubernetes.io/name: bedrock-beatstore

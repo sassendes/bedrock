@@ -16,11 +16,11 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/discovery"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/replication"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/ring"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/server"
-	"github.com/sassendes/bedrock/failover/failover-full/beatstore/store"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/discovery"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/replication"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/ring"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/server"
+	"github.com/sassendes/bedrock/failover/failover-advanced/beatstore/store"
 )
 
 func main() {
