@@ -4,30 +4,7 @@ metadata:
   name: kube-system
   namespace: kube-system
 specs:
-  - description: every pod in kube-system
-    endpointSelector: {}
-    ingress:
-      - fromEndpoints:
-          - {}
-      - fromEntities:
-          - host
-          - remote-node
-          - kube-apiserver
-    egress:
-      - toEndpoints:
-          - {}
-      - toEntities:
-          - kube-apiserver
-      - toEntities:
-          - host
-          - remote-node
-        toPorts:
-          - ports:
-              - port: "10250"
-                protocol: TCP
-              - port: "4244"
-                protocol: TCP
-  - description: coredns answers every pod in the cluster
+  - description: coredns answers every pod in the cluster and watches the api server for names
     endpointSelector:
       matchLabels:
         k8s-app: kube-dns
@@ -38,3 +15,119 @@ specs:
           - ports:
               - port: "53"
                 protocol: ANY
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+              - port: "8181"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+  - description: the coredns autoscaler reads node counts and scales coredns
+    endpointSelector:
+      matchLabels:
+        k8s-app: kube-dns-autoscaler
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+  - description: metrics-server is called by the api server and reads every kubelet
+    endpointSelector:
+      matchLabels:
+        app: rke2-metrics-server
+    ingress:
+      - fromEntities:
+          - kube-apiserver
+          - host
+        toPorts:
+          - ports:
+              - port: "10250"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "10250"
+                protocol: TCP
+  - description: the snapshot controller only talks to the api server and answers its probes
+    endpointSelector:
+      matchLabels:
+        app.kubernetes.io/name: rke2-snapshot-controller
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8080"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+  - description: hubble relay reads every cilium agent and serves hubble ui
+    endpointSelector:
+      matchLabels:
+        k8s-app: hubble-relay
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              k8s-app: hubble-ui
+        toPorts:
+          - ports:
+              - port: "4245"
+                protocol: TCP
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "4222"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - host
+          - remote-node
+        toPorts:
+          - ports:
+              - port: "4244"
+                protocol: TCP
+  - description: hubble ui is reached through port-forward and reads the relay and the api server
+    endpointSelector:
+      matchLabels:
+        k8s-app: hubble-ui
+    ingress:
+      - fromEntities:
+          - host
+        toPorts:
+          - ports:
+              - port: "8081"
+                protocol: TCP
+    egress:
+      - toEntities:
+          - kube-apiserver
+      - toEndpoints:
+          - matchLabels:
+              k8s-app: hubble-relay
+        toPorts:
+          - ports:
+              - port: "4245"
+                protocol: TCP
+  - description: the rke2 helm install jobs only talk to the api server
+    endpointSelector:
+      matchExpressions:
+        - key: helmcharts.helm.cattle.io/chart
+          operator: Exists
+    egress:
+      - toEntities:
+          - kube-apiserver
