@@ -1183,13 +1183,14 @@
       delay: 10
       changed_when: false
 
-    - name: Apply pooler + scheduled backups
+    - name: Apply pooler, postgres-rw + scheduled backups
       kubernetes.core.k8s:
         kubeconfig: "{{ kubeconfig }}"
         state: present
         src: "{{ item }}"
       loop:
         - "{{ repo_root }}/database/pooler.yaml"
+        - "{{ repo_root }}/database/postgres-rw.yaml"
         - "{{ repo_root }}/database/backups/cluster-1-scheduled-backup.yaml"
         - "{{ repo_root }}/database/backups/replicas-scheduled-backups.yaml"
 

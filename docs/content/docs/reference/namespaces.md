@@ -12,6 +12,7 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
 | `cluster-1` | Primary PostgreSQL cluster and its pooler | restricted | Allowed |
 | `cluster-2` | Live replica cluster and its pooler | restricted | Allowed |
 | `cluster-3` | Delayed replica cluster and its pooler | restricted | Allowed |
+| `database` | `postgres-rw`, the one name clients use for the primary. The failover repoints it to the new primary's pooler | restricted | No pods |
 | `bedrock-failover` | The failover controller: observers, deciders, the verifier and the checker | restricted | Per component only |
 | `cnpg-system` | CloudNativePG operator | set by the upstream bundle | Allowed |
 | `garage` | Garage and its init job | restricted | Per component only |

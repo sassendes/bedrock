@@ -367,6 +367,15 @@ func (d *Decider) freshUp(target string, ballots []store.Ballots, round *store.R
 	return ""
 }
 
+func (d *Decider) unprovenUp(target string, ballots []store.Ballots, round *store.Round, now time.Time) string {
+	for _, b := range ballots {
+		if v, ok := b.Votes[target]; ok && v.Ballot == observe.BallotUp && !contains(round.ValidUps[target], b.ID()) && d.fresh(b.ID(), target, v.Seq, now) {
+			return b.ID()
+		}
+	}
+	return ""
+}
+
 func eligible(nodes []string, exclude string) []string {
 	var out []string
 	for _, n := range nodes {
@@ -496,6 +505,19 @@ func (d *Decider) advance(ctx context.Context, c *store.Claim, ballots []store.B
 		}
 		if d.round.at.IsZero() || now.Sub(d.round.at) > d.cfg.RoundStale || round == nil || now.Sub(round.IssuedAt) > d.cfg.RoundStale+d.cfg.ClockOffset {
 			d.log.Warn("approved but the verifier stopped closing rounds, not fencing on a stale view", "target", c.Target)
+			return nil
+		}
+		// The verifier writes the approval before it publishes the next round, so until that round shows up
+		// the ups proven on the approved round are not visible here yet.
+		if round.Number <= approval.Round {
+			pages.Add(map[string]string{"target": c.Target, "reason": "waiting for the round after the approval"})
+			return nil
+		}
+		// An up the verifier has not proven yet may be the primary coming back. In the first round after the
+		// approval it holds the fence until the verifier has judged it, so a liar costs one round and no more.
+		if up := d.unprovenUp(c.Target, ballots, round, now); up != "" && round.Number <= approval.Round+1 {
+			d.log.Warn("approved but an up waits for the verifier, not fencing yet", "target", c.Target, "by", up)
+			pages.Add(map[string]string{"target": c.Target, "reason": "an up from " + up + " waits for the verifier"})
 			return nil
 		}
 		// Reconciliation was still on since the claim, so an instance pod may have moved. Every node that

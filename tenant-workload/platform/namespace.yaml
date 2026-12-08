@@ -136,6 +136,16 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
 ---
 apiVersion: v1
+kind: Namespace
+metadata:
+  name: database
+  labels:
+    bedrockctl.com/role: database
+    bedrockctl.com/failover-scope: "true"
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: default
@@ -224,4 +234,11 @@ kind: ServiceAccount
 metadata:
   name: default
   namespace: reloader
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: default
+  namespace: database
 automountServiceAccountToken: false

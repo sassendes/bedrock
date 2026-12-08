@@ -834,3 +834,84 @@ func TestAFamilyWithNoLiveReplicaIsReported(t *testing.T) {
 		t.Fatal("the report must clear once a live replica is ready again")
 	}
 }
+
+// approvedThenOpen leaves a claim approved on round r and the next round open, the way the real verifier
+// leaves them, with nothing closing rounds after that.
+func (l *lab) approvedThenOpen(d *Decider) (r int64) {
+	l.approve = false
+	l.run(d, 32, allDown)
+	c := l.claim()
+	if c == nil || c.Step != store.StepClaimed {
+		l.t.Fatalf("expected a fresh claim, got %+v", c)
+	}
+	l.verify = false
+	r = l.round + 1
+	ctx := context.Background()
+	if err := l.st.SetApproval(ctx, target, store.Approval{State: store.ApprovalValid, Epoch: c.Epoch, Round: r}); err != nil {
+		l.t.Fatal(err)
+	}
+	if err := l.st.PutRound(ctx, store.Round{Number: r + 1, Challenge: "open", Previous: "approved", IssuedAt: l.clock, ValidUps: map[string][]string{target: nil}}); err != nil {
+		l.t.Fatal(err)
+	}
+	l.round = r + 1
+	return r
+}
+
+func TestAnUpInTheRoundAfterTheApprovalHoldsTheFence(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	r := l.approvedThenOpen(d)
+	up := allDown()
+	up["n5"] = observe.BallotUp
+	l.vote(up)
+	l.run(d, 1, nil)
+	if c := l.claim(); c.State != store.ClaimOpen || c.Step != store.StepClaimed || l.journal.index("patch cluster-1") >= 0 {
+		t.Fatalf("fenced over an up the verifier had not judged yet: %+v", c)
+	}
+	ctx := context.Background()
+	if err := l.st.SetApproval(ctx, target, store.Approval{State: store.ApprovalRevoked, Epoch: l.claim().Epoch, Round: r + 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.st.PutRound(ctx, store.Round{Number: r + 2, Challenge: "next", Previous: "open", IssuedAt: l.clock, ValidUps: map[string][]string{target: {"n5/a", "n5/b"}}}); err != nil {
+		t.Fatal(err)
+	}
+	l.run(d, 1, nil)
+	if c := l.claim(); c.State != store.ClaimClosed || len(l.w.Pods("cluster-1", "cluster-1")) != 2 {
+		t.Fatalf("claim %+v", c)
+	}
+}
+
+func TestALiarHoldsTheFenceForOneRoundOnly(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	r := l.approvedThenOpen(d)
+	lie := func() map[string]observe.Ballot {
+		b := allDown()
+		b["n5"] = observe.BallotUp
+		return b
+	}
+	l.run(d, 3, lie)
+	if l.claim().Step != store.StepClaimed {
+		t.Fatal("did not wait for the verifier to judge the up")
+	}
+	if err := l.st.PutRound(context.Background(), store.Round{Number: r + 2, Challenge: "next", Previous: "open", IssuedAt: l.clock, ValidUps: map[string][]string{target: nil}}); err != nil {
+		t.Fatal(err)
+	}
+	l.run(d, 1, lie)
+	if c := l.claim(); c.Step == store.StepClaimed {
+		t.Fatalf("a liar held the fence past one round: %+v", c)
+	}
+}
+
+func TestNoFenceBeforeTheApprovedRoundIsPublished(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	r := l.approvedThenOpen(d)
+	if err := l.st.PutRound(context.Background(), store.Round{Number: r, Challenge: "approved", IssuedAt: l.clock, ValidUps: map[string][]string{target: nil}}); err != nil {
+		t.Fatal(err)
+	}
+	l.run(d, 1, allDown)
+	if c := l.claim(); c.Step != store.StepClaimed {
+		t.Fatalf("fenced before the round after the approval was out: %+v", c)
+	}
+}
