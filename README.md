@@ -104,7 +104,7 @@ Both live in [`software-defined-datacenter/failover/`](software-defined-datacent
 ## Repository layout
 
 ```text
-software-defined-datacenter/            the datacenter bedrock deploys, see its README and ARCHITECTURE
+software-defined-datacenter/            the datacenter bedrock deploys
   declarations/                         everything the bootstrap applies
     bootstrap/                          ansible playbooks, RKE2 and Cilium config, audit policy, proof key rotation
     platform/                           reloader, namespaces, priority classes

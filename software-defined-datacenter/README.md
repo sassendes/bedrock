@@ -9,8 +9,6 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 | [`edge/`](edge/) | The way in and out of the datacenter. |
 | [`dr/`](dr/) | The sites that take over when this one is gone. |
 
-How the parts connect is in [ARCHITECTURE.md](ARCHITECTURE.md).
-
 ## Deploy
 
 ```bash
