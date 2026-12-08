@@ -5,7 +5,7 @@ weight: 5
 description: "Every alert rule that ships with a tenant, with its severity and how long the condition must hold."
 ---
 
-Most rules live in `tenant-workload/observability/alerting/alert-rules.yaml` as one `PrometheusRule`. Falco's rules live next to Falco in `tenant-workload/observability/falco/falco.yaml`. Three more, `PostgresDropStatement`, `FalcoCriticalEventLog` and `AuditLogSilent`, are Loki rules in `tenant-workload/observability/loki/loki.yaml`. They read log lines instead of metrics.
+Most rules live in `software-defined-datacenter/declarations/observability/alerting/alert-rules.yaml` as one `PrometheusRule`. Falco's rules live next to Falco in `software-defined-datacenter/declarations/observability/falco/falco.yaml`. Three more, `PostgresDropStatement`, `FalcoCriticalEventLog` and `AuditLogSilent`, are Loki rules in `software-defined-datacenter/declarations/observability/loki/loki.yaml`. They read log lines instead of metrics.
 
 ## Nodes
 
@@ -87,7 +87,7 @@ Most rules live in `tenant-workload/observability/alerting/alert-rules.yaml` as 
 
 ## Failover
 
-These live in `tenant-workload/failover/failover-basic/monitoring.yaml`.
+These live in `software-defined-datacenter/declarations/failover/failover-basic/monitoring.yaml`.
 
 | Alert | Severity | For | Fires when |
 |---|---|---|---|

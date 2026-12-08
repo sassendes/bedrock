@@ -6,16 +6,19 @@ on:
     tags:
       - beatstore/v*
     paths:
-      - failover/failover-advanced/beatstore/**
+      - software-defined-datacenter/failover/failover-advanced/beatstore/**
       - .github/workflows/beatstore.yml
   pull_request:
     paths:
-      - failover/failover-advanced/beatstore/**
+      - software-defined-datacenter/failover/failover-advanced/beatstore/**
       - .github/workflows/beatstore.yml
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  GOWORK: "off"
 
 jobs:
   test:
@@ -24,12 +27,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: failover/failover-advanced/beatstore/go.mod
+          go-version-file: software-defined-datacenter/failover/failover-advanced/beatstore/go.mod
           cache: false
       - name: vet
-        run: make -C failover/failover-advanced/beatstore vet
+        run: make -C software-defined-datacenter/failover/failover-advanced/beatstore vet
       - name: test
-        run: make -C failover/failover-advanced/beatstore test
+        run: make -C software-defined-datacenter/failover/failover-advanced/beatstore test
 
   image:
     needs: test
@@ -47,7 +50,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          dir=failover/failover-advanced/beatstore
+          dir=software-defined-datacenter/failover/failover-advanced/beatstore
           image="ghcr.io/sassendes/bedrock-beatstore:${TAG#beatstore/v}"
           if [ "$(make -s -C "$dir" print-image)" != "$image" ]; then
             echo "the tag $TAG and VERSION in $dir/Makefile disagree: set VERSION to ${TAG#beatstore/v}"

@@ -7,7 +7,7 @@ description: "The Longhorn storage classes, their settings and which components 
 
 ## Classes
 
-bedrock's two classes are defined in `tenant-workload/storage/longhorn/`.
+bedrock's two classes are defined in `software-defined-datacenter/declarations/storage/longhorn/`.
 
 | | `longhorn-encrypted` | `longhorn-local` | `longhorn` |
 |---|---|---|---|
@@ -49,7 +49,7 @@ The classes have no provisioner secret parameters on purpose. Encryption happens
 
 ## Longhorn settings
 
-`tenant-workload/storage/longhorn/longhorn-settings.yaml` changes these Longhorn defaults:
+`software-defined-datacenter/declarations/storage/longhorn/longhorn-settings.yaml` changes these Longhorn defaults:
 
 | Setting | Value | Why |
 |---|---|---|

@@ -7,7 +7,7 @@ description: "Every admission policy in a tenant: what it checks, where it appli
 
 ## Kyverno policies
 
-Files are in `tenant-workload/kyverno/`.
+Files are in `software-defined-datacenter/declarations/kyverno/`.
 
 | Policy | Checks | Namespaces | Action | If Kyverno is down |
 |---|---|---|---|---|
@@ -31,13 +31,13 @@ Files are in `tenant-workload/kyverno/`.
 
 ## ValidatingAdmissionPolicy
 
-`bedrock-reserved-priority-classes` in `tenant-workload/platform/priorityclasses.yaml` runs inside the API server and needs no webhook. It denies pod creation when:
+`bedrock-reserved-priority-classes` in `software-defined-datacenter/declarations/platform/priorityclasses.yaml` runs inside the API server and needs no webhook. It denies pod creation when:
 
 - `bedrock-storage` is used outside `garage`
 - `bedrock-data` is used outside `falco`, `bedrock-failover` and namespaces labelled `bedrockctl.com/database: "true"`
 - `system-cluster-critical` or `system-node-critical` is used outside `kube-system` and `kyverno`
 
-The failover controller adds seven more in `tenant-workload/failover/failover-basic/admission.yaml`. They decide what the observers, the verifier, the checker and the decider may write, and they are described on the [failover controller]({{< relref "/docs/components/failover" >}}) page.
+The failover controller adds seven more in `software-defined-datacenter/declarations/failover/failover-basic/admission.yaml`. They decide what the observers, the verifier, the checker and the decider may write, and they are described on the [failover controller]({{< relref "/docs/components/failover" >}}) page.
 
 ## Pod Security Admission
 

@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-tw=tenant-workload
-fc=failover/failover-basic
+tw=software-defined-datacenter/declarations
+fc=software-defined-datacenter/failover/failover-basic
 alerts=$(grep -rhE '^\s*- alert:' $tw | wc -l)
 netpols=$(grep -rhE '^kind: Cilium(Clusterwide)?NetworkPolicy' $tw | wc -l)
 kyverno=$(grep -rhE '^kind: (Validating|Mutating|Generating)Policy' $tw | wc -l)

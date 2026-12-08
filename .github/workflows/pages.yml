@@ -5,8 +5,8 @@ on:
     branches: [main]
     paths:
       - docs/**
-      - tenant-workload/**
-      - failover/failover-basic/**
+      - software-defined-datacenter/declarations/**
+      - software-defined-datacenter/failover/failover-basic/**
       - .github/workflows/pages.yml
   workflow_dispatch:
 

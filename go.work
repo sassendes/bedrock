@@ -1,0 +1,6 @@
+go 1.27.4
+
+use (
+	./software-defined-datacenter/failover/failover-advanced/beatstore
+	./software-defined-datacenter/failover/failover-basic
+)

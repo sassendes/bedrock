@@ -9,8 +9,8 @@ description: "The files, variables and stages of the bootstrap and teardown play
 
 | Command | Runs |
 |---|---|
-| `make deploy` | `ansible-playbook -i tenant-workload/bootstrap/hosts.ini tenant-workload/bootstrap/bedrock-bootstrap.yml` |
-| `make teardown` | `ansible-playbook -i tenant-workload/bootstrap/hosts.ini tenant-workload/bootstrap/bedrock-teardown.yml` |
+| `make deploy` | `ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml` |
+| `make teardown` | `ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-teardown.yml` |
 | `make redeploy` | Teardown, then deploy |
 | `make check` | Syntax check of the bootstrap playbook against the example inventory, and `make check-allowlist` |
 | `make check-allowlist` | Fails if the three registry allowlist patterns are not identical |

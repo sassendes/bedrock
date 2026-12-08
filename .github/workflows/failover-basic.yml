@@ -6,19 +6,22 @@ on:
     tags:
       - failover-basic/v*
     paths:
-      - failover/failover-basic/**
+      - software-defined-datacenter/failover/failover-basic/**
       - Makefile
       - .github/workflows/failover-basic.yml
-      - tenant-workload/kyverno/admission/registry-allowlist.yaml
+      - software-defined-datacenter/declarations/kyverno/admission/registry-allowlist.yaml
   pull_request:
     paths:
-      - failover/failover-basic/**
+      - software-defined-datacenter/failover/failover-basic/**
       - .github/workflows/failover-basic.yml
-      - tenant-workload/kyverno/admission/registry-allowlist.yaml
+      - software-defined-datacenter/declarations/kyverno/admission/registry-allowlist.yaml
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  GOWORK: "off"
 
 jobs:
   test:
@@ -29,15 +32,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5
         with:
-          go-version-file: failover/failover-basic/go.mod
-          cache-dependency-path: failover/failover-basic/go.sum
+          go-version-file: software-defined-datacenter/failover/failover-basic/go.mod
+          cache-dependency-path: software-defined-datacenter/failover/failover-basic/go.sum
       - name: the three registry allowlists carry the same pattern
         run: make check-allowlist
       - name: vet
-        working-directory: failover/failover-basic
+        working-directory: software-defined-datacenter/failover/failover-basic
         run: go vet ./...
       - name: api server and etcd for the admission tests
-        working-directory: failover/failover-basic
+        working-directory: software-defined-datacenter/failover/failover-basic
         run: |
           set -eu
           go install sigs.k8s.io/controller-runtime/tools/setup-envtest@v0.25.2
@@ -49,7 +52,7 @@ jobs:
           test -x "$bin/initdb"
           echo "BEDROCK_PG_BIN=$bin" >> "$GITHUB_ENV"
       - name: test
-        working-directory: failover/failover-basic
+        working-directory: software-defined-datacenter/failover/failover-basic
         run: go test ./...
 
   image:
@@ -68,7 +71,7 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -eu
-          dir=failover/failover-basic
+          dir=software-defined-datacenter/failover/failover-basic
           image="ghcr.io/sassendes/bedrock-failover:${TAG#failover-basic/v}"
           if [ "$(make -s -C "$dir" print-image)" != "$image" ]; then
             echo "the tag $TAG and VERSION in $dir/Makefile disagree: set VERSION to ${TAG#failover-basic/v}"

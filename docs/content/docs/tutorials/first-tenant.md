@@ -21,14 +21,14 @@ On the controller, clone the repository and install the controller's dependencie
 ```sh
 git clone https://github.com/sassendes/bedrock.git
 cd bedrock
-sudo ./tenant-workload/bootstrap/dependencies/ansible_deps.sh
+sudo ./software-defined-datacenter/declarations/bootstrap/dependencies/ansible_deps.sh
 ```
 
 This installs Ansible, the Python Kubernetes client and the `kubernetes.core` collection.
 
 ## Describe your machines
 
-Copy `tenant-workload/bootstrap/hosts.example.ini` to `tenant-workload/bootstrap/hosts.ini`, open the copy and replace the placeholders with your machines. Git ignores `hosts.ini`, so your real addresses and key paths never end up in a commit. The first node creates the cluster and the other two join it.
+Copy `software-defined-datacenter/declarations/bootstrap/hosts.example.ini` to `software-defined-datacenter/declarations/bootstrap/hosts.ini`, open the copy and replace the placeholders with your machines. Git ignores `hosts.ini`, so your real addresses and key paths never end up in a commit. The first node creates the cluster and the other two join it.
 
 ```ini
 [server_init]
@@ -46,7 +46,7 @@ server_join
 Check that Ansible can reach every node:
 
 ```sh
-ansible -i tenant-workload/bootstrap/hosts.ini rke2_servers -m ping
+ansible -i software-defined-datacenter/declarations/bootstrap/hosts.ini rke2_servers -m ping
 ```
 
 Each node should answer with `pong`.

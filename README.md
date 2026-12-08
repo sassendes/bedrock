@@ -97,32 +97,38 @@ Bedrock ships its own PostgreSQL failover.
 >
 > A whole PostgreSQL cluster was killed. Cluster-2 took writes 57 seconds later with zero bytes lost.
 
-**failover-advanced** is failover-basic plus a sidecar that fences a cut off primary by itself, the beatstore as one more witness, and a court in place of the observers' vote. Each observer presents its evidence and a judge rules on it against a locked constitution. The beatstore is built and the first TLA+ models of the court exist.
+**failover-advanced** is the failover between sites. It takes over once the edge and DR exist. Its beatstore is built and the first TLA+ models exist.
 
-**failover-full** comes with the engine. It moves a whole cluster to its DR site when the cluster or the site is lost.
-
-failover-basic and failover-advanced live in [`failover/`](failover/).
+Both live in [`software-defined-datacenter/failover/`](software-defined-datacenter/failover/).
 
 ## Repository layout
 
 ```text
-tenant-workload/bootstrap/       ansible playbooks, RKE2 and Cilium config, audit policy, proof key rotation
-tenant-workload/platform/        reloader, namespaces, priority classes
-tenant-workload/netpols/         Cilium network policies, one file per namespace plus the cluster-wide default deny
-tenant-workload/kyverno/         admission policies
-tenant-workload/database/        CloudNativePG clusters, poolers, backups, the add-replica templates
-tenant-workload/failover/        the failover controllers' manifests: deployment, admission, network policy, alerts
-tenant-workload/storage/         Garage, bucket initialisation, Longhorn settings
-tenant-workload/observability/   metrics, logs, traces, dashboards, alerting, falco, influxdb
-tenant-workload/event-buses/     NATS, Valkey, Kafka
-tenant-workload/openbao/         OpenBao, three pods on raft
-tenant-workload/secrets/         the Longhorn encryption settings, the key itself is made by the bootstrap
-failover/failover-basic/         the failover controller: Go code, Dockerfile, TLA+ models
-failover/failover-advanced/      the beatstore and the TLA+ models for the court
-.github/workflows/               builds the failover and beatstore images and the docs site
-docs/                            the documentation site
-reports/                         the CIS benchmark report
-Makefile                         deploy, teardown, add-replica, rotate-proof-key
+software-defined-datacenter/            the datacenter bedrock deploys, see its README and ARCHITECTURE
+  declarations/                         everything the bootstrap applies
+    bootstrap/                          ansible playbooks, RKE2 and Cilium config, audit policy, proof key rotation
+    platform/                           reloader, namespaces, priority classes
+    netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny
+    kyverno/                            admission policies
+    database/                           CloudNativePG clusters, poolers, postgres-rw, backups, the add-replica templates
+    failover/                           the failover controller's manifests: deployment, admission, network policy, alerts
+    storage/                            Garage, bucket initialisation, Longhorn settings
+    observability/                      metrics, logs, traces, dashboards, alerting, falco, influxdb
+    event-buses/                        NATS, Valkey, Kafka
+    openbao/                            OpenBao, three pods on raft
+    secrets-store/                      the Secrets Store CSI driver and the OpenBao provider
+    secrets/                            the Longhorn encryption settings, the key itself is made by the bootstrap
+  failover/
+    failover-basic/                     the in-site failover controller: Go code, Dockerfile, TLA+ models
+    failover-advanced/                  the failover between sites: the beatstore and the TLA+ models
+  edge/                                 the firewall pair, WireGuard and ingress
+  dr/                                   the DR sites
+.github/workflows/                      builds the failover and beatstore images and the docs site
+docs/                                   the documentation site
+reports/                                the CIS benchmark report
+go.work                                 ties every Go module in the repo together
+CHANGELOG.md                            every release of every component
+Makefile                                deploy, teardown, add-replica, rotate-proof-key
 ```
 
 ## Getting started
@@ -140,13 +146,13 @@ Makefile                         deploy, teardown, add-replica, rotate-proof-key
 **1. Install Ansible dependencies.**
 
 ```sh
-sudo ./tenant-workload/bootstrap/dependencies/ansible_deps.sh
+sudo ./software-defined-datacenter/declarations/bootstrap/dependencies/ansible_deps.sh
 ```
 
 **2. Configure your hosts.**
 
 ```sh
-cp tenant-workload/bootstrap/hosts.example.ini tenant-workload/bootstrap/hosts.ini
+cp software-defined-datacenter/declarations/bootstrap/hosts.example.ini software-defined-datacenter/declarations/bootstrap/hosts.ini
 ```
 
 Fill in `hosts.ini` with your machine details. The file is ignored by Git.

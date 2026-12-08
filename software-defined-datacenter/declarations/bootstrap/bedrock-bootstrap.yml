@@ -1,0 +1,1476 @@
+---
+- name: Node prerequisites (all nodes)
+  hosts: rke2_servers
+  become: true
+  vars:
+    rke2_version: v1.36.4+rke2r1
+    rke2_sha256: 7bcbd3167d6947e1d79cdf722acdc740b28021fefb50dd5b974a1980776d4079
+  tasks:
+    - name: Install open-iscsi + nfs-common
+      ansible.builtin.apt:
+        name:
+          - open-iscsi
+          - nfs-common
+          - curl
+          - jq
+          - lvm2
+          - cryptsetup
+        update_cache: true
+        state: present
+
+    - name: Load dm_crypt on boot for Longhorn volume encryption
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/dm_crypt.conf
+        content: "dm_crypt\n"
+        mode: "0644"
+
+    - name: Load dm_crypt now
+      ansible.builtin.command: modprobe dm_crypt
+      changed_when: false
+
+    - name: Enable and start iscsid
+      ansible.builtin.systemd:
+        name: iscsid
+        enabled: true
+        state: started
+
+    - name: Create etcd system user (required by the CIS profile)
+      ansible.builtin.user:
+        name: etcd
+        comment: etcd user
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+
+    - name: Download RKE2 {{ rke2_version }} (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/rancher/rke2/releases/download/{{ rke2_version | urlencode }}/rke2.linux-amd64.tar.gz"
+        dest: /tmp/rke2.linux-amd64.tar.gz
+        checksum: "sha256:{{ rke2_sha256 }}"
+        mode: "0644"
+        timeout: 120
+      register: rke2_dl
+      until: rke2_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Install RKE2 into /usr/local
+      ansible.builtin.unarchive:
+        src: /tmp/rke2.linux-amd64.tar.gz
+        dest: /usr/local
+        remote_src: true
+        creates: /usr/local/bin/rke2
+
+    - name: Load the rke2-server unit
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: CIS kernel parameters
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-rke2-cis.conf
+        mode: "0644"
+        content: |
+          vm.panic_on_oom=0
+          vm.overcommit_memory=1
+          kernel.panic=10
+          kernel.panic_on_oops=1
+          fs.inotify.max_user_instances=8192
+          fs.inotify.max_user_watches=524288
+      register: cis_sysctl
+
+    - name: Apply kernel parameters
+      ansible.builtin.command: sysctl --system
+      when: cis_sysctl.changed
+
+    - name: Create RKE2 config directory
+      ansible.builtin.file:
+        path: /etc/rancher/rke2
+        state: directory
+        mode: "0755"
+
+    - name: Audit policy
+      ansible.builtin.copy:
+        src: audit-policy.yaml
+        dest: /etc/rancher/rke2/bedrock-audit.yaml
+        mode: "0600"
+
+
+    - name: Create RKE2 server manifests directory
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/manifests
+        state: directory
+        mode: "0755"
+
+    - name: Cilium config (Hubble)
+      ansible.builtin.copy:
+        src: rke2-cilium-config.yaml
+        dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+        mode: "0600"
+
+        
+- name: Bring up RKE2 control-plane (first server)
+  hosts: server_init
+  become: true
+  tasks:
+    - name: Write RKE2 config (first server)
+      ansible.builtin.template:
+        src: rke2-config.yaml.j2
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+
+    - name: Start rke2-server
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+
+    - name: Wait for node-token
+      ansible.builtin.wait_for:
+        path: /var/lib/rancher/rke2/server/node-token
+        timeout: 900
+
+    - name: Read the node-token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/rke2/server/node-token
+      register: rke2_token_raw
+      no_log: true
+
+    - name: Stash token + URLs as facts
+      ansible.builtin.set_fact:
+        rke2_token: "{{ rke2_token_raw.content | b64decode | trim }}"
+        rke2_join_url: "https://{{ ansible_host }}:9345"
+        rke2_api_url: "https://{{ ansible_host }}:6443"
+      no_log: true
+
+    - name: Wait for kubeconfig
+      ansible.builtin.wait_for:
+        path: /etc/rancher/rke2/rke2.yaml
+        timeout: 900
+
+    - name: Private kubeconfig directory on the controller
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock"
+        state: directory
+        mode: "0700"
+
+    - name: Fetch kubeconfig to the controller
+      ansible.builtin.fetch:
+        src: /etc/rancher/rke2/rke2.yaml
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        flat: true
+
+    - name: Rewrite kubeconfig 127.0.0.1 -> real IP
+      delegate_to: localhost
+      become: false
+      ansible.builtin.replace:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        regexp: 'https://127\.0\.0\.1:6443'
+        replace: "{{ rke2_api_url }}"
+
+    - name: Kubeconfig readable by its owner only
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        mode: "0600"
+
+- name: Join remaining servers to HA control plane (one at a time)
+  hosts: server_join
+  become: true
+  serial: 1
+  tasks:
+    - name: Write RKE2 config (joining server)
+      no_log: true
+      vars:
+        rke2_join: true
+      ansible.builtin.template:
+        src: rke2-config.yaml.j2
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+
+    - name: Start rke2-server
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+
+    - name: Wait for this server's kubeconfig (joined and running)
+      ansible.builtin.wait_for:
+        path: /etc/rancher/rke2/rke2.yaml
+        timeout: 900
+
+- name: kubectl on every node
+  hosts: rke2_servers
+  become: true
+  tasks:
+    - name: Link RKE2 tools into PATH
+      ansible.builtin.file:
+        src: "/var/lib/rancher/rke2/bin/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        state: link
+        force: true
+      loop:
+        - kubectl
+        - crictl
+        - ctr
+
+    - name: Point kubectl at the RKE2 kubeconfig for every login shell
+      ansible.builtin.copy:
+        dest: /etc/profile.d/rke2.sh
+        mode: "0644"
+        content: |
+          export KUBECONFIG=/etc/rancher/rke2/rke2.yaml
+          export CRI_CONFIG_FILE=/var/lib/rancher/rke2/agent/etc/crictl.yaml
+
+    - name: etcd config owned by root (CIS 1.1.8)
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/db/etcd/config
+        owner: root
+        group: root
+
+    - name: PKI certificates mode 600 (CIS 1.1.20)
+      ansible.builtin.shell: chmod 600 /var/lib/rancher/rke2/server/tls/*.crt
+      changed_when: false
+
+- name: Deploy bedrock platform stack (ordered, gated)
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+    repo_root: "{{ playbook_dir }}/.."
+    nats_enabled: false
+    valkey_enabled: false
+    kafka_enabled: false
+    failover_enabled: true
+    failover_dir: "{{ lookup('env', 'HOME') }}/.bedrock/failover"
+    failover_deploy: "{{ repo_root }}/failover/failover-basic"
+    failover_sql: "{{ playbook_dir }}/../../failover/failover-basic/observe/heartbeat.sql"
+  tasks:
+    - name: Wait for Kubernetes API to answer
+      tags: [always]
+      ansible.builtin.command: kubectl get --raw=/readyz
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: api_ready
+      until: api_ready.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: Look for a failover that already happened
+      ansible.builtin.shell: |
+        set -o pipefail
+        { kubectl get clusters.postgresql.cnpg.io -A -l bedrockctl.com/db-role=primary -o json 2>/dev/null || echo '{"items":[]}'; } \
+          | jq -r '[.items[] | select(.metadata.name != "cluster-1" or ((.metadata.annotations["cnpg.io/hibernation"] // "") == "on")) | .metadata.namespace + "/" + .metadata.name] | join(" ")'
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: moved_primary
+      changed_when: false
+
+    - name: Never rerun the bootstrap after a failover
+      ansible.builtin.assert:
+        that: moved_primary.stdout | trim == ""
+        fail_msg: >-
+          the primary is no longer cluster-1 ({{ moved_primary.stdout | trim }}). The bootstrap would wait on the fenced
+          cluster-1 and apply cluster-2.yaml as a replica again, turning the live primary back into a replica of a dead
+          cluster. Change one component by applying its manifest instead, as the task guides describe.
+
+    - name: Apply namespaces
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/platform/namespace.yaml"
+      register: platform_ns
+      until: platform_ns is succeeded
+      retries: 5
+      delay: 2
+
+
+    - name: Apply priority classes
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/platform/priorityclasses.yaml"
+
+    - name: Download Kyverno v1.19.1 (checksum verified)
+      tags: [kyverno]
+      ansible.builtin.get_url:
+        url: https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml
+        dest: /tmp/kyverno-1.19.1.yaml
+        checksum: sha256:d3322cb346d3d42dd0f41e230b0d1d7bc5619960e1c36fdac4d9151d724b88e6
+        mode: "0644"
+        timeout: 120
+      register: kyverno_dl
+      until: kyverno_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Install Kyverno v1.19.1 (policy admission must exist before validated workloads)
+      tags: [kyverno]
+      ansible.builtin.command: >
+        kubectl apply --server-side --force-conflicts
+        -f /tmp/kyverno-1.19.1.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: kyverno_install
+      until: kyverno_install.rc == 0
+      retries: 10
+      delay: 15
+
+    - name: Wait for kyverno admission-controller Available
+      tags: [kyverno]
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: kyverno
+        name: kyverno-admission-controller
+      register: kyverno_ac
+      until: >
+        kyverno_ac.resources |default([]) |  length > 0 and
+        (kyverno_ac.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 30
+      delay: 10
+
+    - name: Kyverno admission controller to 3 replicas (fail-closed needs no single point of failure)
+      tags: [kyverno]
+      ansible.builtin.command: kubectl -n kyverno scale deployment kyverno-admission-controller --replicas=3
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Kyverno admission controller on top priority, one replica per node
+      tags: [kyverno]
+      ansible.builtin.command: >
+        kubectl -n kyverno patch deployment kyverno-admission-controller --type merge
+        -p '{"spec":{"template":{"spec":{"priorityClassName":"system-cluster-critical","affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app.kubernetes.io/component":"admission-controller","app.kubernetes.io/instance":"kyverno"}},"topologyKey":"kubernetes.io/hostname"}]}}}}}}'
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Kyverno background controller on top priority (it runs the background scans)
+      tags: [kyverno]
+      ansible.builtin.command: >
+        kubectl -n kyverno patch deployment kyverno-background-controller --type merge
+        -p '{"spec":{"template":{"spec":{"priorityClassName":"system-cluster-critical"}}}}'
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for the kyverno admission controller rollout
+      tags: [kyverno]
+      ansible.builtin.command: kubectl -n kyverno rollout status deployment/kyverno-admission-controller --timeout=600s
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      changed_when: false
+
+
+    - name: Apply Kyverno policies
+      tags: [kyverno]
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/kyverno/admission/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: kyverno_apply
+      until: kyverno_apply.rc == 0
+      retries: 10
+      delay: 10
+
+    - name: Download Longhorn v1.13.0 (checksum verified)
+      tags: [longhorn]
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/longhorn/longhorn/v1.13.0/deploy/longhorn.yaml
+        dest: /tmp/longhorn-1.13.0.yaml
+        checksum: sha256:d0f99488e7b2789312d45b0127ce7388df71a971e6fca2085e88635303cc0a1f
+        mode: "0644"
+        timeout: 120
+      register: longhorn_dl
+      until: longhorn_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Longhorn RBAC without wildcards (CIS 5.1.3), RBAC rule keeps bind and escalate
+      tags: [longhorn]
+      ansible.builtin.replace:
+        path: /tmp/longhorn-1.13.0.yaml
+        regexp: 'resources: \["clusterrolebindings", "clusterroles"\]\n  verbs: \["\*"\]'
+        replace: 'resources: ["clusterrolebindings", "clusterroles"]\n  verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection", "bind", "escalate"]'
+
+    - name: Longhorn RBAC without wildcards (CIS 5.1.3), remaining rules
+      tags: [longhorn]
+      ansible.builtin.replace:
+        path: /tmp/longhorn-1.13.0.yaml
+        regexp: 'verbs: \["\*"\]'
+        replace: 'verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]'
+
+    - name: Longhorn RBAC without wildcards (CIS 5.1.3), CRD rule
+      tags: [longhorn]
+      ansible.builtin.replace:
+        path: /tmp/longhorn-1.13.0.yaml
+        regexp: 'verbs:\n  - "\*"'
+        replace: 'verbs: ["get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"]'
+
+    - name: Apply Longhorn v1.13.0
+      tags: [longhorn]
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: /tmp/longhorn-1.13.0.yaml
+
+    - name: Remove the Longhorn CSI cluster-wide Secret read (opt-out documented by Longhorn)
+      tags: [longhorn]
+      ansible.builtin.command: kubectl delete clusterrolebinding longhorn-csi-secret-bind --ignore-not-found
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for longhorn-driver-deployer Available
+      tags: [longhorn]
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: longhorn-system
+        name: longhorn-driver-deployer
+      register: lh
+      until: >
+        lh.resources | default([]) | length > 0 and
+        (lh.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 40
+      delay: 15
+
+    - name: Longhorn settings
+      tags: [longhorn]
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/storage/longhorn/longhorn-settings.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: lh_settings
+      until: lh_settings.rc == 0
+      retries: 10
+      delay: 10
+
+    - name: Download CNPG operator v1.30.1 (checksum verified)
+      tags: [cnpg-operator]
+      ansible.builtin.get_url:
+        url: https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.1/cnpg-1.30.1.yaml
+        dest: /tmp/cnpg-1.30.1.yaml
+        checksum: sha256:37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb
+        mode: "0644"
+        timeout: 120
+      register: cnpg_dl
+      until: cnpg_dl is succeeded
+      retries: 5
+      delay: 10
+  
+    - name: Apply CNPG operator v1.30.1
+      tags: [cnpg-operator]
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        server_side_apply:
+          field_manager: bedrock-ansible
+        src: /tmp/cnpg-1.30.1.yaml
+
+    - name: Wait for CNPG controller Available
+      tags: [cnpg-operator]
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: cnpg-system
+        name: cnpg-controller-manager
+      register: cnpg
+      until: >
+        cnpg.resources | default([]) | length > 0 and
+        (cnpg.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 90
+      delay: 10
+
+    - name: Download Prometheus operator v0.93.1 bundle
+      tags: [prometheus-operator]
+      ansible.builtin.get_url:
+        url: https://github.com/prometheus-operator/prometheus-operator/releases/download/v0.93.1/bundle.yaml
+        dest: /tmp/prometheus-operator-0.93.1.yaml
+        checksum: sha256:1d38ea4ab904545f3203862c1a793b18fd53ab1e571fdbf47afb4dc9e33a98b8
+        mode: "0644"
+        timeout: 120
+      register: promop_dl
+      until: promop_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Move Prometheus operator out of default
+      tags: [prometheus-operator]
+      ansible.builtin.replace:
+        path: /tmp/prometheus-operator-0.93.1.yaml
+        regexp: 'namespace: default$'
+        replace: 'namespace: prometheus-operator'
+
+    - name: Prometheus operator RBAC without wildcards (CIS 5.1.3)
+      tags: [prometheus-operator]
+      ansible.builtin.replace:
+        path: /tmp/prometheus-operator-0.93.1.yaml
+        regexp: "verbs:\n  - '\\*'"
+        replace: "verbs: [get, list, watch, create, update, patch, delete, deletecollection]"
+
+    - name: Apply Prometheus operator v0.93.1
+      tags: [prometheus-operator]
+      ansible.builtin.command: >
+        kubectl apply --server-side --force-conflicts
+        -f /tmp/prometheus-operator-0.93.1.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: prom_install
+      until: prom_install.rc == 0
+      retries: 10
+      delay: 15
+
+    - name: Wait for prometheus-operator Available
+      tags: [prometheus-operator]
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: prometheus-operator
+        name: prometheus-operator
+      register: promop
+      until: >
+        promop.resources | default([]) | length > 0 and
+        (promop.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 30
+      delay: 10
+
+    - name: Read the Longhorn encryption key already in the cluster
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Secret
+        namespace: longhorn-system
+        name: longhorn-crypto
+      register: longhorn_crypto
+      no_log: true
+
+    - name: Keep the cluster's Longhorn key on the controller so a running tenant never gets a new one
+      when: longhorn_crypto.resources | length > 0
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
+        content: "{{ longhorn_crypto.resources[0].data.CRYPTO_KEY_VALUE | b64decode }}"
+        mode: "0600"
+        force: false
+      no_log: true
+
+    - name: Make the Longhorn encryption key once, kept on the controller only
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=64, chars=['ascii_letters', 'digits']) }}"
+        mode: "0600"
+        force: false
+      no_log: true
+
+    - name: Apply the Longhorn encryption key
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        definition: >-
+          {{ lookup('file', repo_root + '/secrets/longhorn-crypto.yaml') | from_yaml
+             | combine({'stringData': {'CRYPTO_KEY_VALUE': lookup('file', lookup('env', 'HOME') + '/.bedrock/longhorn-crypto-key')}}, recursive=True) }}
+      no_log: true
+
+    - name: Apply the Longhorn storage classes
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ item }}"
+      loop:
+        - "{{ repo_root }}/storage/longhorn/longhorn-local.yaml"
+        - "{{ repo_root }}/storage/longhorn/longhorn-encrypted.yaml"
+      
+    - name: Look for OpenBao's listener certificate
+      ansible.builtin.command: kubectl -n openbao get secret openbao-tls --ignore-not-found -o name
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: bao_tls_secret
+      changed_when: false
+
+    - name: A throwaway certificate for OpenBao's first start, its key never kept, replaced from OpenBao's own pki below
+      when: bao_tls_secret.stdout | trim == ""
+      ansible.builtin.shell: |
+        set -euo pipefail
+        umask 077
+        d=$(mktemp -d)
+        trap 'rm -rf "$d"' EXIT
+        cd "$d"
+        openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj /CN=bedrock-openbao-bootstrap -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt
+        openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=openbao.openbao.svc -keyout tls.key -out tls.csr
+        printf 'subjectAltName=DNS:openbao,DNS:openbao.openbao.svc,DNS:openbao.openbao.svc.cluster.local,DNS:openbao-0.openbao-internal.openbao.svc,DNS:openbao-1.openbao-internal.openbao.svc,DNS:openbao-2.openbao-internal.openbao.svc,DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
+        openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 -extfile leaf.ext -out tls.crt
+        kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt --from-file=tls.key --from-file=ca.crt
+        kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      no_log: true
+
+    - name: Apply OpenBao
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/openbao/openbao.yaml"
+
+    - name: Wait for the three OpenBao pods to run
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Pod
+        namespace: openbao
+        label_selectors:
+          - app=openbao
+      register: bao_pods
+      until: >
+        bao_pods.resources | default([])
+        | selectattr('status.phase', 'equalto', 'Running') | list | length == 3
+      retries: 60
+      delay: 10
+
+    - name: Ask openbao-0 whether it is initialized
+      ansible.builtin.command: kubectl -n openbao exec openbao-0 -- bao status -format=json
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: bao_status
+      until: bao_status.rc in [0, 2]
+      retries: 30
+      delay: 10
+      failed_when: bao_status.rc not in [0, 2]
+      changed_when: false
+
+    - name: Initialize OpenBao (5 shares, threshold 3)
+      when: (bao_status.stdout | from_json).initialized == false
+      ansible.builtin.command: kubectl -n openbao exec openbao-0 -- bao operator init -key-shares=5 -key-threshold=3 -format=json
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: bao_init
+      no_log: true
+
+    - name: Keep the unseal shares and root token on the controller only
+      when: bao_init is changed
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/openbao-init.json"
+        content: "{{ bao_init.stdout }}"
+        mode: "0600"
+      no_log: true
+
+    - name: Read the unseal shares
+      ansible.builtin.set_fact:
+        bao_keys: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).unseal_keys_b64 }}"
+      no_log: true
+
+    - name: Unseal openbao-0 first, then the followers as they join raft
+      ansible.builtin.shell: |
+        set -u
+        for pod in openbao-0 openbao-1 openbao-2; do
+          done_ok=no
+          for try in $(seq 1 30); do
+            if kubectl -n openbao exec "$pod" -- bao status -format=json 2>/dev/null | grep -q '"sealed": false'; then
+              done_ok=yes
+              break
+            fi
+            for k in "$K1" "$K2" "$K3"; do
+              printf '%s' "$k" | kubectl -n openbao exec -i "$pod" -- bao write -format=json sys/unseal key=- >/dev/null 2>&1 || true
+            done
+            sleep 10
+          done
+          if [ "$done_ok" != yes ]; then echo "$pod is still sealed"; exit 1; fi
+        done
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        K1: "{{ bao_keys[0] }}"
+        K2: "{{ bao_keys[1] }}"
+        K3: "{{ bao_keys[2] }}"
+      no_log: true
+      changed_when: false
+
+    - name: Wait for all three OpenBao pods ready
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: StatefulSet
+        namespace: openbao
+        name: openbao
+      register: bao_sts
+      until: >
+        bao_sts.resources | default([]) | length > 0 and
+        (bao_sts.resources[0].status.readyReplicas | default(0)) >= 3
+      retries: 30
+      delay: 10
+
+    - name: Download Secrets Store CSI driver v1.6.2 CRDs (checksum verified)
+      tags: [secrets-store]
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/kubernetes-sigs/secrets-store-csi-driver/v1.6.2/deploy/{{ item.file }}"
+        dest: "/tmp/{{ item.file }}"
+        checksum: "sha256:{{ item.sum }}"
+        mode: "0644"
+        timeout: 120
+      loop:
+        - file: secrets-store.csi.x-k8s.io_secretproviderclasses.yaml
+          sum: 452b61776bb26a61da4bfd03ec34a660fe2ba9c1d3ab7e5d199ba42e9f735718
+        - file: secrets-store.csi.x-k8s.io_secretproviderclasspodstatuses.yaml
+          sum: 0e750af5383c82e98acb50987c48f0dc7590a22246a419c6a09b9ebb31115a46
+      register: ss_crds
+      until: ss_crds is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Apply Secrets Store CSI driver CRDs
+      tags: [secrets-store]
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "/tmp/{{ item }}"
+      loop:
+        - secrets-store.csi.x-k8s.io_secretproviderclasses.yaml
+        - secrets-store.csi.x-k8s.io_secretproviderclasspodstatuses.yaml
+
+    - name: Apply the Secrets Store CSI driver and the OpenBao provider
+      tags: [secrets-store]
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/secrets-store/{{ item }}"
+      loop:
+        - csi-driver.yaml
+        - openbao-csi-provider.yaml
+
+    - name: Wait for the CSI driver and the provider on every node
+      tags: [secrets-store]
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: DaemonSet
+        namespace: secrets-store
+        name: "{{ item }}"
+      register: ss_ds
+      until: >
+        ss_ds.resources | default([]) | length > 0 and
+        (ss_ds.resources[0].status.desiredNumberScheduled | default(0)) > 0 and
+        (ss_ds.resources[0].status.numberReady | default(0)) == (ss_ds.resources[0].status.desiredNumberScheduled | default(-1))
+      retries: 40
+      delay: 10
+      loop:
+        - csi-secrets-store
+        - openbao-csi-provider
+
+    - name: Make the platform passwords once, kept on the controller only
+      ansible.builtin.copy:
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/{{ item.name }}"
+        content: "{{ lookup('ansible.builtin.password', '/dev/null', length=item.length, chars=item.chars) }}"
+        mode: "0600"
+        force: false
+      loop:
+        - { name: grafana-admin, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: valkey-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: valkey-replica-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: valkey-sentinel-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: nats-route-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: nats-sys-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: nats-app-password, length: 32, chars: ['ascii_letters', 'digits'] }
+        - { name: garage-admin-token, length: 48, chars: ['ascii_letters', 'digits'] }
+        - { name: garage-rpc-secret, length: 64, chars: ['digits', 'abcdef'] }
+        - { name: observer-password, length: 40, chars: ['ascii_letters', 'digits'] }
+        - { name: influxdb-token, length: 48, chars: ['ascii_letters', 'digits'] }
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true
+
+    - name: Configure OpenBao kubernetes auth, the apps kv engine and one role per component
+      ansible.builtin.shell: |
+        set -eu
+        d="$HOME/.bedrock"
+        {
+          printf '%s\n' "$BAO_ROOT"
+          for f in grafana-admin valkey-password valkey-replica-password valkey-sentinel-password nats-route-password nats-sys-password nats-app-password garage-admin-token garage-rpc-secret observer-password influxdb-token; do
+            printf '%s\n' "$(cat "$d/$f")"
+          done
+        } | kubectl -n openbao exec -i openbao-0 -- sh -c "$BAO_SCRIPT"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+        BAO_SCRIPT: |
+          set -eu
+          read -r BAO_TOKEN
+          read -r gf
+          read -r vk
+          read -r vkrep
+          read -r vksen
+          read -r nroute
+          read -r nsys
+          read -r napp
+          read -r gadmin_tok
+          read -r grpc
+          read -r obs
+          read -r ifx
+          export BAO_TOKEN
+          bao auth list -format=json | grep -q '"kubernetes/"' || bao auth enable kubernetes
+          bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443 >/dev/null
+          bao secrets list -format=json | grep -q '"apps/"' || bao secrets enable -path=apps kv-v2
+          role() {
+            printf "$3" | bao policy write "$1" - >/dev/null
+            bao write "auth/kubernetes/role/$1" bound_service_account_names="$1" bound_service_account_namespaces="$2" audience=openbao policies="$1" token_ttl=10m token_max_ttl=30m >/dev/null
+          }
+          role grafana observability 'path "apps/data/grafana/*" {\n  capabilities = ["read"]\n}\n'
+          role valkey valkey 'path "apps/data/valkey/auth" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/replica" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
+          role valkey-proxy valkey 'path "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
+          role nats nats 'path "apps/data/nats/server" {\n  capabilities = ["read"]\n}\n'
+          role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+          role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-app observability 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\npath "pki_failover/issue/bedrock-observer" {\n  capabilities = ["update"]\n  allowed_parameters = {\n    "common_name" = ["bedrock-observer"]\n  }\n}\npath "pki_failover/cert/ca" {\n  capabilities = ["read"]\n}\n'
+          role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
+          role influxdb observability 'path "apps/data/influxdb/admin" {\n  capabilities = ["read"]\n}\n'
+          printf 'path "pki_db/cert/ca" {\n  capabilities = ["read"]\n}\n' | bao policy write bedrock-db-ca - >/dev/null
+          bao write auth/kubernetes/role/bedrock-db-ca bound_service_account_names=bedrock-observer,bedrock-verifier,bedrock-checker bound_service_account_namespaces=bedrock-failover audience=openbao policies=bedrock-db-ca token_ttl=10m token_max_ttl=30m >/dev/null
+          bao secrets list -format=json | grep -q '"database/"' || bao secrets enable database
+          missing() { ! bao kv get -mount=apps "$1" >/dev/null 2>&1; }
+          if missing grafana/admin; then printf '%s' "$gf" | bao kv put -mount=apps grafana/admin username=admin password=- >/dev/null; fi
+          if missing valkey/auth; then printf '%s' "$vk" | bao kv put -mount=apps valkey/auth password=- >/dev/null; fi
+          if missing valkey/replica; then printf '%s' "$vkrep" | bao kv put -mount=apps valkey/replica password=- >/dev/null; fi
+          if missing valkey/sentinel; then printf '%s' "$vksen" | bao kv put -mount=apps valkey/sentinel password=- >/dev/null; fi
+          if missing nats/app; then printf '%s' "$napp" | bao kv put -mount=apps nats/app user=app password=- >/dev/null; fi
+          if missing nats/server; then
+            routes=""
+            for i in 0 1 2; do
+              routes="${routes}ROUTE_${i}: \"nats://route:${nroute}@nats-${i}.nats-headless.nats.svc.cluster.local:6222\"\n"
+            done
+            printf "ROUTE_PASSWORD: \"%s\"\nSYS_PASSWORD: \"%s\"\nAPP_PASSWORD: \"%s\"\n${routes}" "$nroute" "$nsys" "$napp" | bao kv put -mount=apps nats/server auth.conf=- >/dev/null
+          fi
+          if missing garage/admin; then printf '%s' "$gadmin_tok" | bao kv put -mount=apps garage/admin token=- >/dev/null; fi
+          if missing garage/rpc; then printf '%s' "$grpc" | bao kv put -mount=apps garage/rpc secret=- >/dev/null; fi
+          if missing failover/observer; then printf '%s' "$obs" | bao kv put -mount=apps failover/observer password=- >/dev/null; fi
+          if missing influxdb/admin; then printf '{"token":"apiv3_%s","name":"_admin","description":"bedrock admin token"}' "$ifx" | bao kv put -mount=apps influxdb/admin token-file=- >/dev/null; fi
+          if missing grafana/influxdb; then printf 'apiv3_%s' "$ifx" | bao kv put -mount=apps grafana/influxdb token=- >/dev/null; fi
+      no_log: true
+      changed_when: false
+
+    - name: OpenBao's pki, one root and one intermediate per job (databases, failover, OpenBao itself)
+      ansible.builtin.shell: |
+        set -eu
+        printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+        BAO_SCRIPT: |
+          set -eu
+          read -r BAO_TOKEN
+          export BAO_TOKEN
+          mounted() { bao secrets list -format=json | grep -q "\"$1/\""; }
+          signed() { bao read -field=certificate "$1/cert/ca" 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; }
+          mounted pki || bao secrets enable pki >/dev/null
+          bao secrets tune -max-lease-ttl=87600h pki >/dev/null
+          bao write pki/config/urls issuing_certificates=https://openbao.openbao.svc:8200/v1/pki/ca >/dev/null
+          signed pki || bao write -field=certificate pki/root/generate/internal common_name="bedrock root" issuer_name=root key_type=ec key_bits=256 ttl=87600h >/dev/null
+          root=$(bao read -field=certificate pki/cert/ca)
+          inter() {
+            mounted "$1" || bao secrets enable -path="$1" pki >/dev/null
+            bao secrets tune -max-lease-ttl=43800h "$1" >/dev/null
+            bao write "$1/config/urls" issuing_certificates="https://openbao.openbao.svc:8200/v1/$1/ca" >/dev/null
+            if ! signed "$1"; then
+              csr=$(bao write -field=csr "$1/intermediate/generate/internal" common_name="$2" key_type=ec key_bits=256)
+              crt=$(printf '%s' "$csr" | bao write -field=certificate pki/root/sign-intermediate csr=- format=pem ttl=43800h)
+              printf '%s\n%s\n' "$crt" "$root" | bao write "$1/intermediate/set-signed" certificate=- >/dev/null
+            fi
+          }
+          inter pki_db "bedrock database ca"
+          inter pki_failover "bedrock failover ca"
+          inter pki_openbao "bedrock openbao ca"
+          bao write pki_openbao/roles/openbao \
+            allowed_domains=openbao,openbao.openbao.svc,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+            allow_bare_domains=true allow_subdomains=false allow_glob_domains=false allow_wildcard_certificates=false \
+            allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true \
+            key_type=ec key_bits=256 ttl=8760h max_ttl=8760h >/dev/null
+          bao write pki_db/roles/db-server \
+            allow_any_name=true enforce_hostnames=true allow_wildcard_certificates=false allow_localhost=false allow_ip_sans=false \
+            server_flag=true client_flag=false key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_db/roles/db-replication \
+            allowed_domains=streaming_replica allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+            allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+            key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_db/roles/db-pooler \
+            allowed_domains=cnpg_pooler_pgbouncer allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+            allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+            key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+          bao write pki_failover/roles/bedrock-observer \
+            allowed_domains=bedrock-observer allow_bare_domains=true allow_subdomains=false allow_localhost=false allow_ip_sans=false \
+            server_flag=true client_flag=true key_type=ec key_bits=256 ttl=72h max_ttl=72h no_store=true >/dev/null
+      no_log: true
+      changed_when: false
+
+    - name: OpenBao checks postgres against the database intermediate alone, so a leaf from another intermediate never passes (public, so a ConfigMap)
+      ansible.builtin.shell: |
+        set -euo pipefail
+        chain=$(printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao read -field=certificate pki_db/cert/ca')
+        printf '%s\n' "$chain" | grep -q 'BEGIN CERTIFICATE'
+        printf '%s\n' "$chain" | kubectl -n openbao create configmap openbao-db-ca --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+      args:
+        executable: /bin/bash
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+      no_log: true
+      changed_when: false
+
+    - name: OpenBao's own listener certificate
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-cert.yml"
+
+    - name: Apply garage
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/storage/garage/garage.yaml"
+
+    - name: Apply garage init job
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/storage/garage/buckets.yaml"
+
+    - name: Wait for garage init job complete
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Job
+        namespace: garage
+        name: garage-init
+      register: gjob
+      until: >
+        gjob.resources | default([]) | length > 0 and
+        (gjob.resources[0].status.succeeded | default(0)) >= 1
+      retries: 40
+      delay: 15
+
+    - name: Revoke garage-init's secret access once its job is done
+      ansible.builtin.command: kubectl -n {{ item }} delete rolebinding garage-init --ignore-not-found
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      loop:
+        - cluster-1
+        - cluster-2
+        - cluster-3
+        - observability
+
+    - name: Every database cluster gets its certificates from OpenBao before it starts
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
+      vars:
+        db: "{{ db_name }}"
+      loop:
+        - cluster-1
+        - cluster-2
+        - cluster-3
+      loop_control:
+        loop_var: db_name
+
+    - name: Apply CNPG cluster-1 (primary)
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/database/cluster-1.yaml"
+
+    - name: Wait for cluster-1 primary healthy
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: postgresql.cnpg.io/v1
+        kind: Cluster
+        namespace: cluster-1
+        name: cluster-1
+      register: c1
+      until: >
+        c1.resources | default([]) | length > 0 and
+        (c1.resources[0].status.readyInstances | default(0)) >= 1
+      retries: 40
+      delay: 15
+
+    - name: Failover secrets directory on the controller only
+      ansible.builtin.file:
+        path: "{{ failover_dir }}/proof-keys"
+        state: directory
+        mode: "0700"
+
+    - name: Generate the first proof key (it never leaves the controller, postgres and the verifier)
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        if ls "{{ failover_dir }}"/proof-keys/k* >/dev/null 2>&1; then echo kept; exit 0; fi
+        openssl rand -hex 32 > "{{ failover_dir }}/proof-keys/k$(date -u +%Y%m%d%H%M%S)"
+        echo made
+      register: proof_key
+      changed_when: "'made' in proof_key.stdout"
+
+    - name: Load the bedrock functions and the proof keys into the cluster-1 primary
+      ansible.builtin.shell: |
+        set -eu
+        primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+        test -n "$primary"
+        pw=$(printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao kv get -mount=apps -field=password failover/observer')
+        test -n "$pw"
+        {
+          cat "{{ failover_sql }}"
+          printf "ALTER ROLE bedrock_observer PASSWORD '%s';\n" "$pw"
+          for f in "{{ failover_dir }}"/proof-keys/*; do
+            printf "INSERT INTO bedrock.bedrock_proof_key (id, key, active) VALUES ('%s', decode('%s', 'hex'), true) ON CONFLICT (id) DO NOTHING;\n" "$(basename "$f")" "$(tr -d '[:space:]' < "$f")"
+          done
+        } | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d app
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+      register: bedrock_sql
+      until: bedrock_sql.rc == 0
+      retries: 10
+      delay: 10
+      changed_when: false
+      no_log: true
+
+    - name: Every OpenBao pod holds the database intermediate it checks postgres with
+      ansible.builtin.shell: |
+        set -eu
+        for pod in openbao-0 openbao-1 openbao-2; do
+          kubectl -n openbao exec "$pod" -c openbao -- sh -c 'grep -q "BEGIN CERTIFICATE" /etc/bedrock/db-ca/ca.crt'
+        done
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: db_ca_bundle
+      until: db_ca_bundle.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+
+    - name: The openbao and bedrock_app roles in cluster-1 (CNPG leaves roles it does not manage alone)
+      ansible.builtin.shell: |
+        set -eu
+        primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+        test -n "$primary"
+        kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres <<'SQL'
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'openbao') THEN
+            CREATE ROLE openbao LOGIN CREATEROLE;
+          END IF;
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'bedrock_app') THEN
+            CREATE ROLE bedrock_app LOGIN;
+          END IF;
+        END
+        $$;
+        GRANT appuser TO bedrock_app;
+        GRANT bedrock_app TO openbao WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+        SQL
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: app_roles
+      until: app_roles.rc == 0
+      retries: 10
+      delay: 10
+      changed_when: false
+
+    - name: Hand the openbao role to OpenBao, rotate its password away, and let OpenBao rotate bedrock_app every day
+      ansible.builtin.shell: |
+        set -eu
+        bao() { printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao "$@"' bao "$@"; }
+        if ! bao read -format=json database/config/cluster-1 >/dev/null 2>&1; then
+          hosts=""
+          for ns in $(kubectl get ns -l bedrockctl.com/database=true -o jsonpath='{.items[*].metadata.name}'); do
+            hosts="${hosts:+$hosts,}${ns}-rw.${ns}.svc:5432"
+          done
+          url="postgresql://${CRED}@${hosts}/postgres?sslmode=verify-full&sslrootcert=/etc/bedrock/db-ca/ca.crt&target_session_attrs=read-write&connect_timeout=5"
+          pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)
+          primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+          printf "ALTER ROLE openbao PASSWORD '%s';\n" "$pw" | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres
+          printf '%s\n%s\n%s\n' "$BAO_ROOT" "$pw" "$url" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+        fi
+        bao read -format=json database/static-roles/bedrock-app >/dev/null 2>&1 || bao write database/static-roles/bedrock-app db_name=cluster-1 username=bedrock_app rotation_period=24h >/dev/null
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+        CRED: !unsafe "{{username}}:{{password}}"
+        BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+        BAO_SCRIPT: |
+          set -eu
+          read -r BAO_TOKEN
+          read -r pw
+          read -r url
+          export BAO_TOKEN
+          bao write database/config/cluster-1 plugin_name=postgresql-database-plugin allowed_roles=bedrock-app username=openbao password="$pw" password_authentication=scram-sha-256 connection_url="$url" >/dev/null
+          bao write -force database/rotate-root/cluster-1 >/dev/null
+      register: bao_db
+      until: bao_db.rc == 0
+      retries: 10
+      delay: 10
+      changed_when: false
+
+    - name: Take the first cluster-1 base backup (replicas bootstrap from it)
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/database/backups/cluster-1-initial-backup.yaml"
+
+    - name: Wait for the first cluster-1 base backup completed
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: postgresql.cnpg.io/v1
+        kind: Backup
+        namespace: cluster-1
+        name: cluster-1-initial
+      register: c1_backup
+      until: >
+        c1_backup.resources | default([]) | length > 0 and
+        (c1_backup.resources[0].status.phase | default('')) == 'completed'
+      retries: 40
+      delay: 15
+
+    - name: Wait for cluster-1's read only backup key in the replica namespaces
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Secret
+        namespace: "{{ item }}"
+        name: cluster-1-backups-ro
+      register: ro_key
+      until: ro_key.resources | default([]) | length > 0
+      retries: 30
+      delay: 10
+      loop:
+        - cluster-2
+        - cluster-3
+
+    - name: Apply the live replica, cluster-2
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/database/cluster-2.yaml"
+
+    - name: Wait for cluster-2's read only backup key in cluster-3, so it can follow cluster-2 after a failover
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Secret
+        namespace: cluster-3
+        name: cluster-2-backups-ro
+      register: peer_ro_key
+      until: peer_ro_key.resources | default([]) | length > 0
+      retries: 30
+      delay: 10
+
+    - name: Apply the delayed replica, cluster-3
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/database/cluster-3.yaml"
+
+    - name: The poolers' login, made here since they bring their own OpenBao certificate (CNPG makes it only for certificates it signs)
+      ansible.builtin.shell: |
+        set -eu
+        primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+        test -n "$primary"
+        kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres <<'SQL'
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cnpg_pooler_pgbouncer') THEN
+            CREATE ROLE cnpg_pooler_pgbouncer WITH LOGIN;
+          END IF;
+        END
+        $$;
+        GRANT CONNECT ON DATABASE postgres TO cnpg_pooler_pgbouncer;
+        CREATE OR REPLACE FUNCTION public.user_search(uname TEXT)
+          RETURNS TABLE (usename name, passwd text)
+          LANGUAGE sql SECURITY DEFINER
+          SET search_path = pg_catalog
+          AS 'SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename = $1;';
+        REVOKE ALL ON FUNCTION public.user_search(text) FROM public;
+        GRANT EXECUTE ON FUNCTION public.user_search(text) TO cnpg_pooler_pgbouncer;
+        SQL
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: pooler_login
+      until: pooler_login.rc == 0
+      retries: 10
+      delay: 10
+      changed_when: false
+
+    - name: Apply pooler, postgres-rw + scheduled backups
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ item }}"
+      loop:
+        - "{{ repo_root }}/database/pooler.yaml"
+        - "{{ repo_root }}/database/postgres-rw.yaml"
+        - "{{ repo_root }}/database/backups/cluster-1-scheduled-backup.yaml"
+        - "{{ repo_root }}/database/backups/replicas-scheduled-backups.yaml"
+
+    - name: Apply NATS JetStream
+      when: nats_enabled | bool
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/nats.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for NATS ready
+      when: nats_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: StatefulSet
+        namespace: nats
+        name: nats
+      register: nats_sts
+      until: >
+        nats_sts.resources | default([]) | length > 0 and
+        (nats_sts.resources[0].status.readyReplicas | default(0)) >= 3
+      retries: 40
+      delay: 15
+
+    - name: Apply Valkey
+      when: valkey_enabled | bool
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/valkey.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for Valkey ready
+      when: valkey_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: StatefulSet
+        namespace: valkey
+        name: valkey
+      register: valkey_sts
+      until: >
+        valkey_sts.resources | default([]) | length > 0 and
+        (valkey_sts.resources[0].status.readyReplicas | default(0)) >= 3
+      retries: 40
+      delay: 15
+
+    - name: Wait for the Valkey proxy ready
+      when: valkey_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: valkey
+        name: valkey-proxy
+      register: valkey_proxy
+      until: >
+        valkey_proxy.resources | default([]) | length > 0 and
+        (valkey_proxy.resources[0].status.readyReplicas | default(0)) >= 2
+      retries: 40
+      delay: 15
+
+
+    - name: Download Strimzi 1.2.0 (checksum verified)
+      tags: [strimzi]
+      when: kafka_enabled | bool
+      ansible.builtin.get_url:
+        url: https://github.com/strimzi/strimzi-kafka-operator/releases/download/1.2.0/strimzi-cluster-operator-1.2.0.yaml
+        dest: /tmp/strimzi-cluster-operator.yaml
+        checksum: "sha256:a0b1ae3e375a7da0674eb3894df8aa955bc50abe8190bc9344e30b83bbee4775"
+        mode: "0644"
+        timeout: 120
+      register: strimzi_dl
+      until: strimzi_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Point Strimzi at the kafka namespace
+      tags: [strimzi]
+      when: kafka_enabled | bool
+      ansible.builtin.replace:
+        path: /tmp/strimzi-cluster-operator.yaml
+        regexp: 'namespace: myproject'
+        replace: 'namespace: kafka'
+
+    - name: Install Strimzi operator
+      tags: [strimzi]
+      when: kafka_enabled | bool
+      ansible.builtin.command: kubectl apply --server-side -n kafka -f /tmp/strimzi-cluster-operator.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Strimzi creates restricted pods
+      tags: [strimzi]
+      when: kafka_enabled | bool
+      ansible.builtin.command: kubectl -n kafka set env deployment/strimzi-cluster-operator STRIMZI_POD_SECURITY_PROVIDER_CLASS=restricted
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for Strimzi operator
+      tags: [strimzi]
+      when: kafka_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: kafka
+        name: strimzi-cluster-operator
+      register: strimzi
+      until: >
+        strimzi.resources | default([]) | length > 0 and
+        (strimzi.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 30
+      delay: 10
+
+    - name: Apply Kafka
+      when: kafka_enabled | bool
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/kafka.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for Kafka Ready
+      when: kafka_enabled | bool
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        api_version: kafka.strimzi.io/v1
+        kind: Kafka
+        namespace: kafka
+        name: kafka
+      register: kafka_cr
+      until: >
+        kafka_cr.resources | default([]) | length > 0 and
+        (kafka_cr.resources[0].status.conditions | default([])
+         | selectattr('type', 'equalto', 'Ready')
+         | selectattr('status', 'equalto', 'True') | list | length) > 0
+      retries: 60
+      delay: 15
+
+    - name: Apply Loki stack
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/loki/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply Tempo
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/tempo/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply InfluxDB
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/influxdb/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply Prometheus scrape configs + exporters
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/prometheus/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply alerting
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/alerting/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply Grafana
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/observability/grafana/grafana.yaml"
+
+    - name: Apply OpenCost
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/opencost/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply Falco
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/falco/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Apply Reloader
+      kubernetes.core.k8s:
+        kubeconfig: "{{ kubeconfig }}"
+        state: present
+        src: "{{ repo_root }}/platform/reloader.yaml"
+
+    - name: Wait for Reloader Available
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Deployment
+        namespace: reloader
+        name: reloader
+      register: reloader_dep
+      until: >
+        reloader_dep.resources | default([]) | length > 0 and
+        (reloader_dep.resources[0].status.availableReplicas | default(0)) >= 1
+      retries: 60
+      delay: 10
+
+    - name: Disable token automount on default service accounts
+      ansible.builtin.shell: |
+        for ns in $(kubectl get ns -o jsonpath='{.items[*].metadata.name}'); do
+          kubectl patch serviceaccount default -n "$ns" \
+            -p '{"automountServiceAccountToken": false}'
+        done
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      changed_when: false
+
+    - name: Apply Grafana dashboards (large JSON blobs, server-side)
+      ansible.builtin.command: >
+        kubectl apply --server-side --force-conflicts
+        -f {{ repo_root }}/observability/grafana/dashboards/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+
+    - name: Failover namespace
+      when: failover_enabled | bool
+      ansible.builtin.command: kubectl apply -f {{ failover_deploy }}/namespace.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      register: failover_ns
+      until: failover_ns.rc == 0
+      retries: 5
+      delay: 2
+
+    - name: Failover admission (its parameters ship first inside the same file)
+      when: failover_enabled | bool
+      ansible.builtin.command: kubectl apply -f {{ failover_deploy }}/admission.yaml -f {{ failover_deploy }}/rbac.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Proof keys for the verifier
+      when: failover_enabled | bool
+      ansible.builtin.shell: |
+        set -eu
+        kubectl create secret generic bedrock-proof-keys -n bedrock-failover --from-file="{{ failover_dir }}/proof-keys" --dry-run=client -o yaml | kubectl apply -f -
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      no_log: true
+
+    - name: Apply the failover controller
+      when: failover_enabled | bool
+      ansible.builtin.command: >
+        kubectl apply
+        -f {{ failover_deploy }}/netpol.yaml
+        -f {{ failover_deploy }}/openbao-secrets.yaml
+        -f {{ failover_deploy }}/observer.yaml
+        -f {{ failover_deploy }}/verifier.yaml
+        -f {{ failover_deploy }}/decider.yaml
+        -f {{ failover_deploy }}/checker.yaml
+        -f {{ failover_deploy }}/monitoring.yaml
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Wait for the failover controller
+      when: failover_enabled | bool
+      ansible.builtin.command: kubectl rollout status -n bedrock-failover {{ item }} --timeout=300s
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      changed_when: false
+      loop:
+        - daemonset/bedrock-observer-a
+        - daemonset/bedrock-observer-b
+        - deployment/bedrock-verifier
+        - deployment/bedrock-decider
+        - deployment/bedrock-checker
+
+    - name: Apply network policies
+      ansible.builtin.command: kubectl apply -f {{ repo_root }}/netpols/
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+
+    - name: Verify the cluster-wide default deny landed
+      ansible.builtin.command: kubectl get ciliumclusterwidenetworkpolicy cluster-default-deny
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      changed_when: false
+
+    - name: Verify every namespace running pods has its own network policy
+      ansible.builtin.shell: |
+        set -eu
+        missing=""
+        for ns in $(kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' | sort -u); do
+          if [ "$(kubectl get cnp -n "$ns" --no-headers 2>/dev/null | wc -l)" -eq 0 ]; then missing="$missing $ns"; fi
+        done
+        if [ -n "$missing" ]; then echo "namespaces without a network policy:$missing"; exit 1; fi
+      environment:
+        KUBECONFIG: "{{ kubeconfig }}"
+      changed_when: false

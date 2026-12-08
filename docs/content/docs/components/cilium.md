@@ -28,7 +28,7 @@ Policies are written as `CiliumNetworkPolicy` and `CiliumClusterwideNetworkPolic
 - **entities** such as `kube-apiserver`, `host` and `remote-node`, so the API server and the nodes can be named without knowing their IP addresses
 - layer 7 rules that limit which HTTP requests a flow may carry
 
-Each namespace has one file in `tenant-workload/netpols/`. The rules and the reasoning are in [networking]({{< relref "/docs/concepts/networking" >}}) and every allowed flow is listed in the [network flows reference]({{< relref "/docs/reference/network-flows" >}}).
+Each namespace has one file in `software-defined-datacenter/declarations/netpols/`. The rules and the reasoning are in [networking]({{< relref "/docs/concepts/networking" >}}) and every allowed flow is listed in the [network flows reference]({{< relref "/docs/reference/network-flows" >}}).
 
 ## Entities used
 

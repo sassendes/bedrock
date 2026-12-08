@@ -1,11 +1,11 @@
 [
-  {"value": "70", "label": "alert rules", "path": "tenant-workload/observability/alerting"},
-  {"value": "21", "label": "network policies on a cluster wide default deny", "path": "tenant-workload/netpols"},
-  {"value": "13", "label": "Kyverno policies", "path": "tenant-workload/kyverno"},
-  {"value": "9", "label": "validating admission policies", "path": "tenant-workload"},
-  {"value": "24/24", "label": "images pinned by digest", "path": "tenant-workload"},
-  {"value": "14", "label": "namespaces", "path": "tenant-workload/platform/namespace.yaml"},
-  {"value": "5558", "label": "lines of Go in the failover controller", "path": "failover/failover-basic"},
-  {"value": "5331", "label": "lines of tests for it", "path": "failover/failover-basic"},
-  {"value": "13", "label": "TLA+ specs checked in 67 model configurations", "path": "failover/failover-basic/model"}
+  {"value": "70", "label": "alert rules", "path": "software-defined-datacenter/declarations/observability/alerting"},
+  {"value": "22", "label": "network policies on a cluster wide default deny", "path": "software-defined-datacenter/declarations/netpols"},
+  {"value": "8", "label": "Kyverno policies", "path": "software-defined-datacenter/declarations/kyverno"},
+  {"value": "9", "label": "validating admission policies", "path": "software-defined-datacenter/declarations"},
+  {"value": "26/26", "label": "images pinned by digest", "path": "software-defined-datacenter/declarations"},
+  {"value": "15", "label": "namespaces", "path": "software-defined-datacenter/declarations/platform/namespace.yaml"},
+  {"value": "5646", "label": "lines of Go in the failover controller", "path": "software-defined-datacenter/failover/failover-basic"},
+  {"value": "5482", "label": "lines of tests for it", "path": "software-defined-datacenter/failover/failover-basic"},
+  {"value": "13", "label": "TLA+ specs checked in 67 model configurations", "path": "software-defined-datacenter/failover/failover-basic/model"}
 ]

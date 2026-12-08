@@ -5,7 +5,7 @@ weight: 12
 description: "The pod labels the network policies select on. Changing one of these labels cuts a pod off."
 ---
 
-Cilium policies pick pods by label. If a pod loses one of the labels below, or a new pod is deployed without it, the policies stop recognising it and its traffic is dropped. Before relabelling a bedrock workload, find it here and update the policies in `tenant-workload/netpols/` at the same time.
+Cilium policies pick pods by label. If a pod loses one of the labels below, or a new pod is deployed without it, the policies stop recognising it and its traffic is dropped. Before relabelling a bedrock workload, find it here and update the policies in `software-defined-datacenter/declarations/netpols/` at the same time.
 
 Every rule selects pods by their own labels, never a whole namespace. A peer in another namespace is the namespace name (`k8s:io.kubernetes.pod.namespace`) and a pod label together. Database peers are the `k8s:io.cilium.k8s.namespace.labels.bedrockctl.com/database: "true"` namespace label and a pod label, so a replica added later is covered.
 
@@ -29,11 +29,10 @@ These labels pick which pods a rule applies to.
 | `secrets-store` | `app: csi-secrets-store` | The CSI driver | `secrets-store.yaml` |
 | `secrets-store` | `app.kubernetes.io/name: openbao-csi-provider` | The OpenBao CSI provider | `secrets-store.yaml` |
 | `kube-system` | `k8s-app: kube-dns` | CoreDNS | `kube-system.yaml` |
-| `bedrock-failover` | `app.kubernetes.io/name: bedrock-observer` | Both observer DaemonSets | `tenant-workload/failover/failover-basic/netpol.yaml` |
-| `bedrock-failover` | `app.kubernetes.io/name: bedrock-verifier` | The verifier | `tenant-workload/failover/failover-basic/netpol.yaml` |
-| `bedrock-failover` | `app.kubernetes.io/name: bedrock-checker` | The checker | `tenant-workload/failover/failover-basic/netpol.yaml` |
-| `bedrock-failover` | `app.kubernetes.io/name: bedrock-decider` | The deciders | `tenant-workload/failover/failover-basic/netpol.yaml` |
-| `bedrock-failover` | `app.kubernetes.io/name: bedrock-beatstore` | The beatstores | `bedrock-beatstore.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-observer` | Both observer DaemonSets | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-verifier` | The verifier | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-checker` | The checker | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
+| `bedrock-failover` | `app.kubernetes.io/name: bedrock-decider` | The deciders | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
 | `observability` | `app: influxdb` | InfluxDB | `observability.yaml` |
 | `node-agents` | `app: alloy` | Alloy | `node-agents.yaml` |
 | `falco` | `app: falco` | Falco | `falco.yaml` |

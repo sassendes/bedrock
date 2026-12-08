@@ -1,22 +1,22 @@
-INVENTORY ?= tenant-workload/bootstrap/hosts.ini
+INVENTORY ?= software-defined-datacenter/declarations/bootstrap/hosts.ini
 
 .PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-openbao-cert rotate-grafana-password add-replica
 teardown:
-	ansible-playbook -i $(INVENTORY) tenant-workload/bootstrap/bedrock-teardown.yml
+	ansible-playbook -i $(INVENTORY) software-defined-datacenter/declarations/bootstrap/bedrock-teardown.yml
 
 deploy:
-	ansible-playbook -i $(INVENTORY) tenant-workload/bootstrap/bedrock-bootstrap.yml
+	ansible-playbook -i $(INVENTORY) software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml
 redeploy: teardown deploy
 check: check-allowlist
-	ansible-playbook -i tenant-workload/bootstrap/hosts.example.ini tenant-workload/bootstrap/bedrock-bootstrap.yml --syntax-check
+	ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.example.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml --syntax-check
 check-allowlist:
-	@f=tenant-workload/kyverno/admission/registry-allowlist.yaml; n=$$(grep -c "p.matches(r'" $$f); u=$$(grep -o "p.matches(r'[^']*')" $$f | sort -u | wc -l); \
+	@f=software-defined-datacenter/declarations/kyverno/admission/registry-allowlist.yaml; n=$$(grep -c "p.matches(r'" $$f); u=$$(grep -o "p.matches(r'[^']*')" $$f | sort -u | wc -l); \
 	if [ "$$n" -lt 3 ] || [ "$$u" -ne 1 ]; then echo "the registry allowlists in $$f drifted: $$n patterns, $$u different"; exit 1; fi
 rotate-proof-key:
-	ansible-playbook tenant-workload/bootstrap/rotate-proof-key.yml
+	ansible-playbook software-defined-datacenter/declarations/bootstrap/rotate-proof-key.yml
 rotate-openbao-cert:
-	ansible-playbook tenant-workload/bootstrap/rotate-openbao-cert.yml
+	ansible-playbook software-defined-datacenter/declarations/bootstrap/rotate-openbao-cert.yml
 rotate-grafana-password:
-	ansible-playbook tenant-workload/bootstrap/rotate-grafana-password.yml
+	ansible-playbook software-defined-datacenter/declarations/bootstrap/rotate-grafana-password.yml
 add-replica:
-	ansible-playbook tenant-workload/bootstrap/add-live-replica.yml -e replica=$(REPLICA)
+	ansible-playbook software-defined-datacenter/declarations/bootstrap/add-live-replica.yml -e replica=$(REPLICA)

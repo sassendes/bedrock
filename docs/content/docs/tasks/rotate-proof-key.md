@@ -17,7 +17,7 @@ From the repository root, on the controller machine:
 make rotate-proof-key
 ```
 
-The playbook is `tenant-workload/bootstrap/rotate-proof-key.yml`. It runs these steps:
+The playbook is `software-defined-datacenter/declarations/bootstrap/rotate-proof-key.yml`. It runs these steps:
 
 | Step | Effect |
 |---|---|
