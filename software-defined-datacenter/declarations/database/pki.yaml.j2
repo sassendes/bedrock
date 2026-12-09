@@ -44,6 +44,7 @@ spec:
         secretKey: private_key
         secretArgs:
           common_name: streaming_replica
+{% if db_pooler | default(true) | bool %}
       - objectName: pooler.crt
         secretPath: pki_db/issue/db-pooler
         method: PUT
@@ -56,6 +57,7 @@ spec:
         secretKey: private_key
         secretArgs:
           common_name: cnpg_pooler_pgbouncer
+{% endif %}
       - objectName: ca.crt
         secretPath: pki_db/cert/ca_chain
         secretKey: certificate
@@ -78,6 +80,7 @@ spec:
           key: tls.crt
         - objectName: replication.key
           key: tls.key
+{% if db_pooler | default(true) | bool %}
     - secretName: {{ db }}-pki-pooler
       type: kubernetes.io/tls
       labels:
@@ -87,6 +90,7 @@ spec:
           key: tls.crt
         - objectName: pooler.key
           key: tls.key
+{% endif %}
     - secretName: {{ db }}-pki-ca
       type: Opaque
       labels:

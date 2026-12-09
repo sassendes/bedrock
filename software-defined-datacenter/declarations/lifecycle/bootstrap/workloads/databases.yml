@@ -1,13 +1,15 @@
 - name: Every database cluster gets its certificates from OpenBao before it starts
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../../rotations/openbao/db-pki.yml"
   vars:
-    db: "{{ db_name }}"
+    db: "{{ db_item.name }}"
+    db_pooler: "{{ db_item.pooler }}"
   loop:
-    - cluster-1
-    - cluster-2
-    - cluster-3
+    - { name: cluster-1, pooler: true }
+    - { name: cluster-2, pooler: true }
+    - { name: cluster-3, pooler: false }
   loop_control:
-    loop_var: db_name
+    loop_var: db_item
+    label: "{{ db_item.name }}"
 
 - name: Apply CNPG cluster-1 (primary)
   kubernetes.core.k8s:
