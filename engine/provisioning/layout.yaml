@@ -1,0 +1,33 @@
+zones:
+  main: [main-1, main-2, main-3]
+  dr: [dr-1, dr-2]
+  backup: [backup-1]
+
+pools:
+  control-plane:
+    placement: {main-1: 2, main-2: 2, main-3: 1}
+  platform:
+    placement: {main-1: 2, main-2: 2, main-3: 1}
+  observability:
+    placement: {main-1: 2, main-2: 2, main-3: 1}
+  app:
+    placement: {main-1: 1, main-2: 1, main-3: 1}
+  edge:
+    placement: {main-1: 1, main-2: 1, main-3: 1}
+  db-cluster-1:
+    placement: {main-1: 3}
+  db-cluster-2:
+    placement: {main-2: 3}
+  db-cluster-3:
+    placement: {main-3: 2}
+  event-buses:
+    enabled_by: [nats, valkey, kafka]
+    placement: {main-1: 1, main-2: 1, main-3: 1}
+  dr-control-plane:
+    placement: {dr-1: 1}
+  dr-cluster-1:
+    placement: {dr-1: 2}
+  dr-cluster-2:
+    placement: {dr-2: 2}
+  backup:
+    placement: {backup-1: 2}
