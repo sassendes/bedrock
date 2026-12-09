@@ -7,7 +7,7 @@ description: "Where each part of a tenant lives in the repository."
 
 | Path | Contents |
 |---|---|
-| `software-defined-datacenter/declarations/lifecycle/bootstrap/` | The bootstrap and the teardown. `bedrock-bootstrap.yml` runs `node-prep.yml`, then `server-prep.yml`, then `workloads/main.yml` |
+| `software-defined-datacenter/declarations/lifecycle/bootstrap/` | The bootstrap and the teardown. `bedrock-bootstrap.yml` runs `preparation/node-prep.yml`, then `preparation/server-prep.yml`, then `workloads/main.yml` |
 | `software-defined-datacenter/declarations/lifecycle/bootstrap/workloads/` | One task file per component. `main.yml` holds the shared variables and runs them in order |
 | `software-defined-datacenter/declarations/lifecycle/rotations/` | Rotations for OpenBao, Grafana and the failover proof key, with the task files they share |
 | `software-defined-datacenter/declarations/lifecycle/database/` | Adding a live replica |

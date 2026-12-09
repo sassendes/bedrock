@@ -108,6 +108,7 @@ software-defined-datacenter/            the datacenter bedrock deploys
   declarations/                         everything the bootstrap applies
     lifecycle/                          the ansible that stands the datacenter up and keeps it running
       bootstrap/                        the bootstrap in three steps (node prep, server prep, workloads) and the teardown
+        preparation/                    node prep and server prep, the machines and the RKE2 cluster
         workloads/                      one file per component, run in the order main.yml lists them
       rotations/                        openbao, grafana and failover rotations with the task files they share
       database/                         adding a live replica

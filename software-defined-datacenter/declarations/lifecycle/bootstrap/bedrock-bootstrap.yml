@@ -1,4 +1,4 @@
 ---
-- ansible.builtin.import_playbook: node-prep.yml
-- ansible.builtin.import_playbook: server-prep.yml
+- ansible.builtin.import_playbook: preparation/node-prep.yml
+- ansible.builtin.import_playbook: preparation/server-prep.yml
 - ansible.builtin.import_playbook: workloads/main.yml
