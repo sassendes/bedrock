@@ -1,0 +1,40 @@
+- name: Apply Loki stack
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/loki/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply Tempo
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/tempo/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply InfluxDB
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/influxdb/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply Prometheus scrape configs + exporters
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/prometheus/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply alerting
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/alerting/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply Grafana
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/observability/grafana/grafana.yaml"
+
+- name: Apply OpenCost
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/opencost/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Apply Falco
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/observability/falco/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"

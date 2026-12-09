@@ -1,0 +1,128 @@
+- name: Apply NATS JetStream
+  when: nats_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/nats.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for NATS ready
+  when: nats_enabled | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: StatefulSet
+    namespace: nats
+    name: nats
+  register: nats_sts
+  until: >
+    nats_sts.resources | default([]) | length > 0 and
+    (nats_sts.resources[0].status.readyReplicas | default(0)) >= 3
+  retries: 40
+  delay: 15
+
+- name: Apply Valkey
+  when: valkey_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/valkey.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for Valkey ready
+  when: valkey_enabled | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: StatefulSet
+    namespace: valkey
+    name: valkey
+  register: valkey_sts
+  until: >
+    valkey_sts.resources | default([]) | length > 0 and
+    (valkey_sts.resources[0].status.readyReplicas | default(0)) >= 3
+  retries: 40
+  delay: 15
+
+- name: Wait for the Valkey proxy ready
+  when: valkey_enabled | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: valkey
+    name: valkey-proxy
+  register: valkey_proxy
+  until: >
+    valkey_proxy.resources | default([]) | length > 0 and
+    (valkey_proxy.resources[0].status.readyReplicas | default(0)) >= 2
+  retries: 40
+  delay: 15
+
+
+- name: Download Strimzi 1.2.0 (checksum verified)
+  tags: [strimzi]
+  when: kafka_enabled | bool
+  ansible.builtin.get_url:
+    url: https://github.com/strimzi/strimzi-kafka-operator/releases/download/1.2.0/strimzi-cluster-operator-1.2.0.yaml
+    dest: /tmp/strimzi-cluster-operator.yaml
+    checksum: "sha256:a0b1ae3e375a7da0674eb3894df8aa955bc50abe8190bc9344e30b83bbee4775"
+    mode: "0644"
+    timeout: 120
+  register: strimzi_dl
+  until: strimzi_dl is succeeded
+  retries: 5
+  delay: 10
+
+- name: Point Strimzi at the kafka namespace
+  tags: [strimzi]
+  when: kafka_enabled | bool
+  ansible.builtin.replace:
+    path: /tmp/strimzi-cluster-operator.yaml
+    regexp: 'namespace: myproject'
+    replace: 'namespace: kafka'
+
+- name: Install Strimzi operator
+  tags: [strimzi]
+  when: kafka_enabled | bool
+  ansible.builtin.command: kubectl apply --server-side -n kafka -f /tmp/strimzi-cluster-operator.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Strimzi creates restricted pods
+  tags: [strimzi]
+  when: kafka_enabled | bool
+  ansible.builtin.command: kubectl -n kafka set env deployment/strimzi-cluster-operator STRIMZI_POD_SECURITY_PROVIDER_CLASS=restricted
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for Strimzi operator
+  tags: [strimzi]
+  when: kafka_enabled | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: kafka
+    name: strimzi-cluster-operator
+  register: strimzi
+  until: >
+    strimzi.resources | default([]) | length > 0 and
+    (strimzi.resources[0].status.availableReplicas | default(0)) >= 1
+  retries: 30
+  delay: 10
+
+- name: Apply Kafka
+  when: kafka_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/kafka.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for Kafka Ready
+  when: kafka_enabled | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: kafka.strimzi.io/v1
+    kind: Kafka
+    namespace: kafka
+    name: kafka
+  register: kafka_cr
+  until: >
+    kafka_cr.resources | default([]) | length > 0 and
+    (kafka_cr.resources[0].status.conditions | default([])
+     | selectattr('type', 'equalto', 'Ready')
+     | selectattr('status', 'equalto', 'True') | list | length) > 0
+  retries: 60
+  delay: 15

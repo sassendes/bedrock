@@ -1,0 +1,6 @@
+- name: Apply Grafana dashboards (large JSON blobs, server-side)
+  ansible.builtin.command: >
+    kubectl apply --server-side --force-conflicts
+    -f {{ repo_root }}/observability/grafana/dashboards/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"

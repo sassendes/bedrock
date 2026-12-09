@@ -107,7 +107,8 @@ Both live in [`software-defined-datacenter/failover/`](software-defined-datacent
 software-defined-datacenter/            the datacenter bedrock deploys
   declarations/                         everything the bootstrap applies
     lifecycle/                          the ansible that stands the datacenter up and keeps it running
-      bootstrap/                        the bootstrap and the teardown
+      bootstrap/                        the bootstrap in three steps (node prep, server prep, workloads) and the teardown
+        workloads/                      one file per component, run in the order main.yml lists them
       rotations/                        openbao, grafana and failover rotations with the task files they share
       database/                         adding a live replica
       config/                           RKE2 and Cilium config, the audit policy, the inventory example

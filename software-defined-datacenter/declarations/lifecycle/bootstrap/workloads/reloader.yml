@@ -1,0 +1,18 @@
+- name: Apply Reloader
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/platform/reloader.yaml"
+
+- name: Wait for Reloader Available
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: reloader
+    name: reloader
+  register: reloader_dep
+  until: >
+    reloader_dep.resources | default([]) | length > 0 and
+    (reloader_dep.resources[0].status.availableReplicas | default(0)) >= 1
+  retries: 60
+  delay: 10

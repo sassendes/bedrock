@@ -1,0 +1,22 @@
+- name: Apply network policies
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/netpols/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Verify the cluster-wide default deny landed
+  ansible.builtin.command: kubectl get ciliumclusterwidenetworkpolicy cluster-default-deny
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false
+
+- name: Verify every namespace running pods has its own network policy
+  ansible.builtin.shell: |
+    set -eu
+    missing=""
+    for ns in $(kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}{"\n"}{end}' | sort -u); do
+      if [ "$(kubectl get cnp -n "$ns" --no-headers 2>/dev/null | wc -l)" -eq 0 ]; then missing="$missing $ns"; fi
+    done
+    if [ -n "$missing" ]; then echo "namespaces without a network policy:$missing"; exit 1; fi
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false

@@ -1,0 +1,88 @@
+- name: Download CNPG operator v1.30.1 (checksum verified)
+  tags: [cnpg-operator]
+  ansible.builtin.get_url:
+    url: https://github.com/cloudnative-pg/cloudnative-pg/releases/download/v1.30.1/cnpg-1.30.1.yaml
+    dest: /tmp/cnpg-1.30.1.yaml
+    checksum: sha256:37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb
+    mode: "0644"
+    timeout: 120
+  register: cnpg_dl
+  until: cnpg_dl is succeeded
+  retries: 5
+  delay: 10
+
+- name: Apply CNPG operator v1.30.1
+  tags: [cnpg-operator]
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    server_side_apply:
+      field_manager: bedrock-ansible
+    src: /tmp/cnpg-1.30.1.yaml
+
+- name: Wait for CNPG controller Available
+  tags: [cnpg-operator]
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: cnpg-system
+    name: cnpg-controller-manager
+  register: cnpg
+  until: >
+    cnpg.resources | default([]) | length > 0 and
+    (cnpg.resources[0].status.availableReplicas | default(0)) >= 1
+  retries: 90
+  delay: 10
+
+- name: Download Prometheus operator v0.93.1 bundle
+  tags: [prometheus-operator]
+  ansible.builtin.get_url:
+    url: https://github.com/prometheus-operator/prometheus-operator/releases/download/v0.93.1/bundle.yaml
+    dest: /tmp/prometheus-operator-0.93.1.yaml
+    checksum: sha256:1d38ea4ab904545f3203862c1a793b18fd53ab1e571fdbf47afb4dc9e33a98b8
+    mode: "0644"
+    timeout: 120
+  register: promop_dl
+  until: promop_dl is succeeded
+  retries: 5
+  delay: 10
+
+- name: Move Prometheus operator out of default
+  tags: [prometheus-operator]
+  ansible.builtin.replace:
+    path: /tmp/prometheus-operator-0.93.1.yaml
+    regexp: 'namespace: default$'
+    replace: 'namespace: prometheus-operator'
+
+- name: Prometheus operator RBAC without wildcards (CIS 5.1.3)
+  tags: [prometheus-operator]
+  ansible.builtin.replace:
+    path: /tmp/prometheus-operator-0.93.1.yaml
+    regexp: "verbs:\n  - '\\*'"
+    replace: "verbs: [get, list, watch, create, update, patch, delete, deletecollection]"
+
+- name: Apply Prometheus operator v0.93.1
+  tags: [prometheus-operator]
+  ansible.builtin.command: >
+    kubectl apply --server-side --force-conflicts
+    -f /tmp/prometheus-operator-0.93.1.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: prom_install
+  until: prom_install.rc == 0
+  retries: 10
+  delay: 15
+
+- name: Wait for prometheus-operator Available
+  tags: [prometheus-operator]
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: prometheus-operator
+    name: prometheus-operator
+  register: promop
+  until: >
+    promop.resources | default([]) | length > 0 and
+    (promop.resources[0].status.availableReplicas | default(0)) >= 1
+  retries: 30
+  delay: 10

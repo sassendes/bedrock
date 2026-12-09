@@ -1,0 +1,51 @@
+- name: Failover namespace
+  when: failover_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ failover_deploy }}/namespace.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: failover_ns
+  until: failover_ns.rc == 0
+  retries: 5
+  delay: 2
+
+- name: Failover admission (its parameters ship first inside the same file)
+  when: failover_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ failover_deploy }}/admission.yaml -f {{ failover_deploy }}/rbac.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Proof keys for the verifier
+  when: failover_enabled | bool
+  ansible.builtin.shell: |
+    set -eu
+    kubectl create secret generic bedrock-proof-keys -n bedrock-failover --from-file="{{ failover_dir }}/proof-keys" --dry-run=client -o yaml | kubectl apply -f -
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  no_log: true
+
+- name: Apply the failover controller
+  when: failover_enabled | bool
+  ansible.builtin.command: >
+    kubectl apply
+    -f {{ failover_deploy }}/netpol.yaml
+    -f {{ failover_deploy }}/openbao-secrets.yaml
+    -f {{ failover_deploy }}/observer.yaml
+    -f {{ failover_deploy }}/verifier.yaml
+    -f {{ failover_deploy }}/decider.yaml
+    -f {{ failover_deploy }}/checker.yaml
+    -f {{ failover_deploy }}/monitoring.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for the failover controller
+  when: failover_enabled | bool
+  ansible.builtin.command: kubectl rollout status -n bedrock-failover {{ item }} --timeout=300s
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false
+  loop:
+    - daemonset/bedrock-observer-a
+    - daemonset/bedrock-observer-b
+    - deployment/bedrock-verifier
+    - deployment/bedrock-decider
+    - deployment/bedrock-checker

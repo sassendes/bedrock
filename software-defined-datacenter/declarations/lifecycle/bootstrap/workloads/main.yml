@@ -1,0 +1,29 @@
+- name: Deploy bedrock platform stack (ordered, gated)
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+    repo_root: "{{ playbook_dir }}/../../.."
+    nats_enabled: false
+    valkey_enabled: false
+    kafka_enabled: false
+    failover_enabled: true
+    failover_dir: "{{ lookup('env', 'HOME') }}/.bedrock/failover"
+    failover_deploy: "{{ repo_root }}/failover/failover-basic"
+    failover_sql: "{{ playbook_dir }}/../../../../failover/failover-basic/observe/heartbeat.sql"
+  tasks:
+    - ansible.builtin.import_tasks: platform.yml
+    - ansible.builtin.import_tasks: kyverno.yml
+    - ansible.builtin.import_tasks: longhorn.yml
+    - ansible.builtin.import_tasks: operators.yml
+    - ansible.builtin.import_tasks: openbao.yml
+    - ansible.builtin.import_tasks: garage.yml
+    - ansible.builtin.import_tasks: databases.yml
+    - ansible.builtin.import_tasks: event-buses.yml
+    - ansible.builtin.import_tasks: observability.yml
+    - ansible.builtin.import_tasks: reloader.yml
+    - ansible.builtin.import_tasks: service-accounts.yml
+    - ansible.builtin.import_tasks: dashboards.yml
+    - ansible.builtin.import_tasks: failover.yml
+    - ansible.builtin.import_tasks: netpols.yml

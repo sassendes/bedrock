@@ -1,0 +1,108 @@
+---
+- name: Node prerequisites (all nodes)
+  hosts: rke2_servers
+  become: true
+  vars:
+    rke2_version: v1.36.4+rke2r1
+    rke2_sha256: 7bcbd3167d6947e1d79cdf722acdc740b28021fefb50dd5b974a1980776d4079
+  tasks:
+    - name: Install open-iscsi + nfs-common
+      ansible.builtin.apt:
+        name:
+          - open-iscsi
+          - nfs-common
+          - curl
+          - jq
+          - lvm2
+          - cryptsetup
+        update_cache: true
+        state: present
+
+    - name: Load dm_crypt on boot for Longhorn volume encryption
+      ansible.builtin.copy:
+        dest: /etc/modules-load.d/dm_crypt.conf
+        content: "dm_crypt\n"
+        mode: "0644"
+
+    - name: Load dm_crypt now
+      ansible.builtin.command: modprobe dm_crypt
+      changed_when: false
+
+    - name: Enable and start iscsid
+      ansible.builtin.systemd:
+        name: iscsid
+        enabled: true
+        state: started
+
+    - name: Create etcd system user (required by the CIS profile)
+      ansible.builtin.user:
+        name: etcd
+        comment: etcd user
+        system: true
+        shell: /sbin/nologin
+        create_home: false
+
+    - name: Download RKE2 {{ rke2_version }} (checksum verified)
+      ansible.builtin.get_url:
+        url: "https://github.com/rancher/rke2/releases/download/{{ rke2_version | urlencode }}/rke2.linux-amd64.tar.gz"
+        dest: /tmp/rke2.linux-amd64.tar.gz
+        checksum: "sha256:{{ rke2_sha256 }}"
+        mode: "0644"
+        timeout: 120
+      register: rke2_dl
+      until: rke2_dl is succeeded
+      retries: 5
+      delay: 10
+
+    - name: Install RKE2 into /usr/local
+      ansible.builtin.unarchive:
+        src: /tmp/rke2.linux-amd64.tar.gz
+        dest: /usr/local
+        remote_src: true
+        creates: /usr/local/bin/rke2
+
+    - name: Load the rke2-server unit
+      ansible.builtin.systemd:
+        daemon_reload: true
+
+    - name: CIS kernel parameters
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-rke2-cis.conf
+        mode: "0644"
+        content: |
+          vm.panic_on_oom=0
+          vm.overcommit_memory=1
+          kernel.panic=10
+          kernel.panic_on_oops=1
+          fs.inotify.max_user_instances=8192
+          fs.inotify.max_user_watches=524288
+      register: cis_sysctl
+
+    - name: Apply kernel parameters
+      ansible.builtin.command: sysctl --system
+      when: cis_sysctl.changed
+
+    - name: Create RKE2 config directory
+      ansible.builtin.file:
+        path: /etc/rancher/rke2
+        state: directory
+        mode: "0755"
+
+    - name: Audit policy
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../config/audit-policy.yaml"
+        dest: /etc/rancher/rke2/bedrock-audit.yaml
+        mode: "0600"
+
+
+    - name: Create RKE2 server manifests directory
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/manifests
+        state: directory
+        mode: "0755"
+
+    - name: Cilium config (Hubble)
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../config/rke2-cilium-config.yaml"
+        dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
+        mode: "0600"

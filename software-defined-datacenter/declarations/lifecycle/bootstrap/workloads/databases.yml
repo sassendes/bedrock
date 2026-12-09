@@ -1,0 +1,243 @@
+- name: Every database cluster gets its certificates from OpenBao before it starts
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../rotations/openbao/db-pki.yml"
+  vars:
+    db: "{{ db_name }}"
+  loop:
+    - cluster-1
+    - cluster-2
+    - cluster-3
+  loop_control:
+    loop_var: db_name
+
+- name: Apply CNPG cluster-1 (primary)
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/database/cluster-1.yaml"
+
+- name: Wait for cluster-1 primary healthy
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: postgresql.cnpg.io/v1
+    kind: Cluster
+    namespace: cluster-1
+    name: cluster-1
+  register: c1
+  until: >
+    c1.resources | default([]) | length > 0 and
+    (c1.resources[0].status.readyInstances | default(0)) >= 1
+  retries: 40
+  delay: 15
+
+- name: Failover secrets directory on the controller only
+  ansible.builtin.file:
+    path: "{{ failover_dir }}/proof-keys"
+    state: directory
+    mode: "0700"
+
+- name: Generate the first proof key (it never leaves the controller, postgres and the verifier)
+  ansible.builtin.shell: |
+    set -eu
+    umask 077
+    if ls "{{ failover_dir }}"/proof-keys/k* >/dev/null 2>&1; then echo kept; exit 0; fi
+    openssl rand -hex 32 > "{{ failover_dir }}/proof-keys/k$(date -u +%Y%m%d%H%M%S)"
+    echo made
+  register: proof_key
+  changed_when: "'made' in proof_key.stdout"
+
+- name: Load the bedrock functions and the proof keys into the cluster-1 primary
+  ansible.builtin.shell: |
+    set -eu
+    primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+    test -n "$primary"
+    pw=$(printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao kv get -mount=apps -field=password failover/observer')
+    test -n "$pw"
+    {
+      cat "{{ failover_sql }}"
+      printf "ALTER ROLE bedrock_observer PASSWORD '%s';\n" "$pw"
+      for f in "{{ failover_dir }}"/proof-keys/*; do
+        printf "INSERT INTO bedrock.bedrock_proof_key (id, key, active) VALUES ('%s', decode('%s', 'hex'), true) ON CONFLICT (id) DO NOTHING;\n" "$(basename "$f")" "$(tr -d '[:space:]' < "$f")"
+      done
+    } | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d app
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+  register: bedrock_sql
+  until: bedrock_sql.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+  no_log: true
+
+- name: Every OpenBao pod holds the database intermediate it checks postgres with
+  ansible.builtin.shell: |
+    set -eu
+    for pod in openbao-0 openbao-1 openbao-2; do
+      kubectl -n openbao exec "$pod" -c openbao -- sh -c 'grep -q "BEGIN CERTIFICATE" /etc/bedrock/db-ca/ca.crt'
+    done
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: db_ca_bundle
+  until: db_ca_bundle.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: The openbao and bedrock_app roles in cluster-1 (CNPG leaves roles it does not manage alone)
+  ansible.builtin.shell: |
+    set -eu
+    primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+    test -n "$primary"
+    kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres <<'SQL'
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'openbao') THEN
+        CREATE ROLE openbao LOGIN CREATEROLE;
+      END IF;
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'bedrock_app') THEN
+        CREATE ROLE bedrock_app LOGIN;
+      END IF;
+    END
+    $$;
+    GRANT appuser TO bedrock_app;
+    GRANT bedrock_app TO openbao WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+    SQL
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: app_roles
+  until: app_roles.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+
+- name: Hand the openbao role to OpenBao, rotate its password away, and let OpenBao rotate bedrock_app every day
+  ansible.builtin.shell: |
+    set -eu
+    bao() { printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao "$@"' bao "$@"; }
+    if ! bao read -format=json database/config/cluster-1 >/dev/null 2>&1; then
+      hosts=""
+      for ns in $(kubectl get ns -l bedrockctl.com/database=true -o jsonpath='{.items[*].metadata.name}'); do
+        hosts="${hosts:+$hosts,}${ns}-rw.${ns}.svc:5432"
+      done
+      url="postgresql://${CRED}@${hosts}/postgres?sslmode=verify-full&sslrootcert=/etc/bedrock/db-ca/ca.crt&target_session_attrs=read-write&connect_timeout=5"
+      pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)
+      primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+      printf "ALTER ROLE openbao PASSWORD '%s';\n" "$pw" | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres
+      printf '%s\n%s\n%s\n' "$BAO_ROOT" "$pw" "$url" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+    fi
+    bao read -format=json database/static-roles/bedrock-app >/dev/null 2>&1 || bao write database/static-roles/bedrock-app db_name=cluster-1 username=bedrock_app rotation_period=24h >/dev/null
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    CRED: !unsafe "{{username}}:{{password}}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+    BAO_SCRIPT: |
+      set -eu
+      read -r BAO_TOKEN
+      read -r pw
+      read -r url
+      export BAO_TOKEN
+      bao write database/config/cluster-1 plugin_name=postgresql-database-plugin allowed_roles=bedrock-app username=openbao password="$pw" password_authentication=scram-sha-256 connection_url="$url" >/dev/null
+      bao write -force database/rotate-root/cluster-1 >/dev/null
+  register: bao_db
+  until: bao_db.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+
+- name: Take the first cluster-1 base backup (replicas bootstrap from it)
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/database/backups/cluster-1-initial-backup.yaml"
+
+- name: Wait for the first cluster-1 base backup completed
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    api_version: postgresql.cnpg.io/v1
+    kind: Backup
+    namespace: cluster-1
+    name: cluster-1-initial
+  register: c1_backup
+  until: >
+    c1_backup.resources | default([]) | length > 0 and
+    (c1_backup.resources[0].status.phase | default('')) == 'completed'
+  retries: 40
+  delay: 15
+
+- name: Wait for cluster-1's read only backup key in the replica namespaces
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Secret
+    namespace: "{{ item }}"
+    name: cluster-1-backups-ro
+  register: ro_key
+  until: ro_key.resources | default([]) | length > 0
+  retries: 30
+  delay: 10
+  loop:
+    - cluster-2
+    - cluster-3
+
+- name: Apply the live replica, cluster-2
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/database/cluster-2.yaml"
+
+- name: Wait for cluster-2's read only backup key in cluster-3, so it can follow cluster-2 after a failover
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Secret
+    namespace: cluster-3
+    name: cluster-2-backups-ro
+  register: peer_ro_key
+  until: peer_ro_key.resources | default([]) | length > 0
+  retries: 30
+  delay: 10
+
+- name: Apply the delayed replica, cluster-3
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/database/cluster-3.yaml"
+
+- name: The poolers' login, made here since they bring their own OpenBao certificate (CNPG makes it only for certificates it signs)
+  ansible.builtin.shell: |
+    set -eu
+    primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
+    test -n "$primary"
+    kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres <<'SQL'
+    DO $$
+    BEGIN
+      IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'cnpg_pooler_pgbouncer') THEN
+        CREATE ROLE cnpg_pooler_pgbouncer WITH LOGIN;
+      END IF;
+    END
+    $$;
+    GRANT CONNECT ON DATABASE postgres TO cnpg_pooler_pgbouncer;
+    CREATE OR REPLACE FUNCTION public.user_search(uname TEXT)
+      RETURNS TABLE (usename name, passwd text)
+      LANGUAGE sql SECURITY DEFINER
+      SET search_path = pg_catalog
+      AS 'SELECT usename, passwd FROM pg_catalog.pg_shadow WHERE usename = $1;';
+    REVOKE ALL ON FUNCTION public.user_search(text) FROM public;
+    GRANT EXECUTE ON FUNCTION public.user_search(text) TO cnpg_pooler_pgbouncer;
+    SQL
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: pooler_login
+  until: pooler_login.rc == 0
+  retries: 10
+  delay: 10
+  changed_when: false
+
+- name: Apply pooler, postgres-rw + scheduled backups
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ item }}"
+  loop:
+    - "{{ repo_root }}/database/pooler.yaml"
+    - "{{ repo_root }}/database/postgres-rw.yaml"
+    - "{{ repo_root }}/database/backups/cluster-1-scheduled-backup.yaml"
+    - "{{ repo_root }}/database/backups/replicas-scheduled-backups.yaml"

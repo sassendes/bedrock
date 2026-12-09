@@ -1,0 +1,369 @@
+- name: Look for OpenBao's listener certificate
+  ansible.builtin.command: kubectl -n openbao get secret openbao-tls --ignore-not-found -o name
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: bao_tls_secret
+  changed_when: false
+
+- name: A throwaway certificate for OpenBao's first start, its key never kept, replaced from OpenBao's own pki below
+  when: bao_tls_secret.stdout | trim == ""
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    d=$(mktemp -d)
+    trap 'rm -rf "$d"' EXIT
+    cd "$d"
+    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj /CN=bedrock-openbao-bootstrap -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt
+    openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=openbao.openbao.svc -keyout tls.key -out tls.csr
+    printf 'subjectAltName=DNS:openbao,DNS:openbao.openbao.svc,DNS:openbao.openbao.svc.cluster.local,DNS:openbao-0.openbao-internal.openbao.svc,DNS:openbao-1.openbao-internal.openbao.svc,DNS:openbao-2.openbao-internal.openbao.svc,DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
+    openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 -extfile leaf.ext -out tls.crt
+    kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt --from-file=tls.key --from-file=ca.crt
+    kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  no_log: true
+
+- name: Read OpenBao's seal already in the cluster
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Secret
+    namespace: openbao
+    name: openbao-seal
+  register: bao_seal
+  no_log: true
+
+- name: Keep the cluster's seal key and its id on the controller so a running OpenBao never gets a new one
+  when: bao_seal.resources | length > 0
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.bedrock/{{ item.file }}"
+    content: "{{ item.value }}"
+    mode: "0600"
+    force: false
+  loop:
+    - { file: openbao-seal.key, value: "{{ bao_seal.resources[0].data.key | default('') }}" }
+    - { file: openbao-seal.id, value: "{{ bao_seal.resources[0].data.id | default('') | b64decode }}" }
+  loop_control:
+    label: "{{ item.file }}"
+  no_log: true
+
+- name: Make OpenBao's seal key once, 32 random bytes, a copy kept on the controller
+  ansible.builtin.shell: |
+    set -euo pipefail
+    umask 077
+    openssl rand -base64 32 | tr -d '\n' > "$HOME/.bedrock/openbao-seal.key"
+  args:
+    executable: /bin/bash
+    creates: "{{ lookup('env', 'HOME') }}/.bedrock/openbao-seal.key"
+  no_log: true
+
+- name: Name the first seal key
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.bedrock/openbao-seal.id"
+    content: bedrock-1
+    mode: "0600"
+    force: false
+
+- name: Hand OpenBao its seal key and the seal config that names it, once (rotate-openbao-seal.yml owns it after)
+  when: bao_seal.resources | length == 0
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: openbao-seal
+        namespace: openbao
+      type: Opaque
+      data:
+        key: "{{ lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-seal.key') }}"
+      stringData:
+        id: "{{ lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-seal.id') }}"
+        seal.hcl: |
+          seal "static" {
+            current_key_id = "{{ lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-seal.id') }}"
+            current_key    = "file:///openbao/seal/key"
+          }
+  no_log: true
+
+- name: Apply OpenBao
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/openbao/openbao.yaml"
+
+- name: Wait for the three OpenBao pods to run
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Pod
+    namespace: openbao
+    label_selectors:
+      - app=openbao
+  register: bao_pods
+  until: >
+    bao_pods.resources | default([])
+    | selectattr('status.phase', 'equalto', 'Running') | list | length == 3
+  retries: 60
+  delay: 10
+
+- name: Ask openbao-0 whether it is initialized
+  ansible.builtin.command: kubectl -n openbao exec openbao-0 -- bao status -format=json
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: bao_status
+  until: bao_status.rc in [0, 2]
+  retries: 30
+  delay: 10
+  failed_when: bao_status.rc not in [0, 2]
+  changed_when: false
+
+- name: Initialize OpenBao (5 recovery shares, threshold 3, the static seal unseals it)
+  when: (bao_status.stdout | from_json).initialized == false
+  ansible.builtin.command: kubectl -n openbao exec openbao-0 -- bao operator init -recovery-shares=5 -recovery-threshold=3 -format=json
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: bao_init
+  no_log: true
+
+- name: Keep the recovery shares and root token on the controller only
+  when: bao_init is changed
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.bedrock/openbao-init.json"
+    content: "{{ bao_init.stdout }}"
+    mode: "0600"
+  no_log: true
+
+- name: Every OpenBao pod unseals itself as it joins raft
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../rotations/openbao/openbao-unsealed.yml"
+
+- name: Wait for all three OpenBao pods ready
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: StatefulSet
+    namespace: openbao
+    name: openbao
+  register: bao_sts
+  until: >
+    bao_sts.resources | default([]) | length > 0 and
+    (bao_sts.resources[0].status.readyReplicas | default(0)) >= 3
+  retries: 30
+  delay: 10
+
+- name: Download Secrets Store CSI driver v1.6.2 CRDs (checksum verified)
+  tags: [secrets-store]
+  ansible.builtin.get_url:
+    url: "https://raw.githubusercontent.com/kubernetes-sigs/secrets-store-csi-driver/v1.6.2/deploy/{{ item.file }}"
+    dest: "/tmp/{{ item.file }}"
+    checksum: "sha256:{{ item.sum }}"
+    mode: "0644"
+    timeout: 120
+  loop:
+    - file: secrets-store.csi.x-k8s.io_secretproviderclasses.yaml
+      sum: 452b61776bb26a61da4bfd03ec34a660fe2ba9c1d3ab7e5d199ba42e9f735718
+    - file: secrets-store.csi.x-k8s.io_secretproviderclasspodstatuses.yaml
+      sum: 0e750af5383c82e98acb50987c48f0dc7590a22246a419c6a09b9ebb31115a46
+  register: ss_crds
+  until: ss_crds is succeeded
+  retries: 5
+  delay: 10
+
+- name: Apply Secrets Store CSI driver CRDs
+  tags: [secrets-store]
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "/tmp/{{ item }}"
+  loop:
+    - secrets-store.csi.x-k8s.io_secretproviderclasses.yaml
+    - secrets-store.csi.x-k8s.io_secretproviderclasspodstatuses.yaml
+
+- name: Apply the Secrets Store CSI driver and the OpenBao provider
+  tags: [secrets-store]
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/secrets-store/{{ item }}"
+  loop:
+    - csi-driver.yaml
+    - openbao-csi-provider.yaml
+
+- name: Wait for the CSI driver and the provider on every node
+  tags: [secrets-store]
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: DaemonSet
+    namespace: secrets-store
+    name: "{{ item }}"
+  register: ss_ds
+  until: >
+    ss_ds.resources | default([]) | length > 0 and
+    (ss_ds.resources[0].status.desiredNumberScheduled | default(0)) > 0 and
+    (ss_ds.resources[0].status.numberReady | default(0)) == (ss_ds.resources[0].status.desiredNumberScheduled | default(-1))
+  retries: 40
+  delay: 10
+  loop:
+    - csi-secrets-store
+    - openbao-csi-provider
+
+- name: Make the platform passwords once, kept on the controller only
+  ansible.builtin.copy:
+    dest: "{{ lookup('env', 'HOME') }}/.bedrock/{{ item.name }}"
+    content: "{{ lookup('ansible.builtin.password', '/dev/null', length=item.length, chars=item.chars) }}"
+    mode: "0600"
+    force: false
+  loop:
+    - { name: grafana-admin, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: valkey-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: valkey-replica-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: valkey-sentinel-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: nats-route-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: nats-sys-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: nats-app-password, length: 32, chars: ['ascii_letters', 'digits'] }
+    - { name: garage-admin-token, length: 48, chars: ['ascii_letters', 'digits'] }
+    - { name: garage-rpc-secret, length: 64, chars: ['digits', 'abcdef'] }
+    - { name: observer-password, length: 40, chars: ['ascii_letters', 'digits'] }
+    - { name: influxdb-token, length: 48, chars: ['ascii_letters', 'digits'] }
+  loop_control:
+    label: "{{ item.name }}"
+  no_log: true
+
+- name: Configure OpenBao kubernetes auth, the apps kv engine and one role per component
+  ansible.builtin.shell: |
+    set -eu
+    d="$HOME/.bedrock"
+    {
+      printf '%s\n' "$BAO_ROOT"
+      for f in grafana-admin valkey-password valkey-replica-password valkey-sentinel-password nats-route-password nats-sys-password nats-app-password garage-admin-token garage-rpc-secret observer-password influxdb-token; do
+        printf '%s\n' "$(cat "$d/$f")"
+      done
+    } | kubectl -n openbao exec -i openbao-0 -- sh -c "$BAO_SCRIPT"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+    BAO_SCRIPT: |
+      set -eu
+      read -r BAO_TOKEN
+      read -r gf
+      read -r vk
+      read -r vkrep
+      read -r vksen
+      read -r nroute
+      read -r nsys
+      read -r napp
+      read -r gadmin_tok
+      read -r grpc
+      read -r obs
+      read -r ifx
+      export BAO_TOKEN
+      bao auth list -format=json | grep -q '"kubernetes/"' || bao auth enable kubernetes
+      bao write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc:443 >/dev/null
+      bao secrets list -format=json | grep -q '"apps/"' || bao secrets enable -path=apps kv-v2
+      role() {
+        printf "$3" | bao policy write "$1" - >/dev/null
+        bao write "auth/kubernetes/role/$1" bound_service_account_names="$1" bound_service_account_namespaces="$2" audience=openbao policies="$1" token_ttl=10m token_max_ttl=30m >/dev/null
+      }
+      role grafana observability 'path "apps/data/grafana/*" {\n  capabilities = ["read"]\n}\n'
+      role valkey valkey 'path "apps/data/valkey/auth" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/replica" {\n  capabilities = ["read"]\n}\npath "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
+      role valkey-proxy valkey 'path "apps/data/valkey/sentinel" {\n  capabilities = ["read"]\n}\n'
+      role nats nats 'path "apps/data/nats/server" {\n  capabilities = ["read"]\n}\n'
+      role garage garage 'path "apps/data/garage/rpc" {\n  capabilities = ["read"]\n}\npath "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+      role garage-init garage 'path "apps/data/garage/admin" {\n  capabilities = ["read"]\n}\n'
+      role bedrock-app observability 'path "database/static-creds/bedrock-app" {\n  capabilities = ["read"]\n}\n'
+      role bedrock-observer bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\npath "pki_failover/issue/bedrock-observer" {\n  capabilities = ["update"]\n  allowed_parameters = {\n    "common_name" = ["bedrock-observer"]\n  }\n}\npath "pki_failover/cert/ca" {\n  capabilities = ["read"]\n}\n'
+      role bedrock-verifier bedrock-failover 'path "apps/data/failover/observer" {\n  capabilities = ["read"]\n}\n'
+      role influxdb observability 'path "apps/data/influxdb/admin" {\n  capabilities = ["read"]\n}\n'
+      printf 'path "pki_db/cert/ca" {\n  capabilities = ["read"]\n}\n' | bao policy write bedrock-db-ca - >/dev/null
+      bao write auth/kubernetes/role/bedrock-db-ca bound_service_account_names=bedrock-observer,bedrock-verifier,bedrock-checker bound_service_account_namespaces=bedrock-failover audience=openbao policies=bedrock-db-ca token_ttl=10m token_max_ttl=30m >/dev/null
+      bao secrets list -format=json | grep -q '"database/"' || bao secrets enable database
+      missing() { ! bao kv get -mount=apps "$1" >/dev/null 2>&1; }
+      if missing grafana/admin; then printf '%s' "$gf" | bao kv put -mount=apps grafana/admin username=admin password=- >/dev/null; fi
+      if missing valkey/auth; then printf '%s' "$vk" | bao kv put -mount=apps valkey/auth password=- >/dev/null; fi
+      if missing valkey/replica; then printf '%s' "$vkrep" | bao kv put -mount=apps valkey/replica password=- >/dev/null; fi
+      if missing valkey/sentinel; then printf '%s' "$vksen" | bao kv put -mount=apps valkey/sentinel password=- >/dev/null; fi
+      if missing nats/app; then printf '%s' "$napp" | bao kv put -mount=apps nats/app user=app password=- >/dev/null; fi
+      if missing nats/server; then
+        routes=""
+        for i in 0 1 2; do
+          routes="${routes}ROUTE_${i}: \"nats://route:${nroute}@nats-${i}.nats-headless.nats.svc.cluster.local:6222\"\n"
+        done
+        printf "ROUTE_PASSWORD: \"%s\"\nSYS_PASSWORD: \"%s\"\nAPP_PASSWORD: \"%s\"\n${routes}" "$nroute" "$nsys" "$napp" | bao kv put -mount=apps nats/server auth.conf=- >/dev/null
+      fi
+      if missing garage/admin; then printf '%s' "$gadmin_tok" | bao kv put -mount=apps garage/admin token=- >/dev/null; fi
+      if missing garage/rpc; then printf '%s' "$grpc" | bao kv put -mount=apps garage/rpc secret=- >/dev/null; fi
+      if missing failover/observer; then printf '%s' "$obs" | bao kv put -mount=apps failover/observer password=- >/dev/null; fi
+      if missing influxdb/admin; then printf '{"token":"apiv3_%s","name":"_admin","description":"bedrock admin token"}' "$ifx" | bao kv put -mount=apps influxdb/admin token-file=- >/dev/null; fi
+      if missing grafana/influxdb; then printf 'apiv3_%s' "$ifx" | bao kv put -mount=apps grafana/influxdb token=- >/dev/null; fi
+  no_log: true
+  changed_when: false
+
+- name: OpenBao's pki, one root and one intermediate per job (databases, failover, OpenBao itself)
+  ansible.builtin.shell: |
+    set -eu
+    printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+    BAO_SCRIPT: |
+      set -eu
+      read -r BAO_TOKEN
+      export BAO_TOKEN
+      mounted() { bao secrets list -format=json | grep -q "\"$1/\""; }
+      signed() { bao read -field=certificate "$1/cert/ca" 2>/dev/null | grep -q 'BEGIN CERTIFICATE'; }
+      mounted pki || bao secrets enable pki >/dev/null
+      bao secrets tune -max-lease-ttl=87600h pki >/dev/null
+      bao write pki/config/urls issuing_certificates=https://openbao.openbao.svc:8200/v1/pki/ca >/dev/null
+      signed pki || bao write -field=certificate pki/root/generate/internal common_name="bedrock root" issuer_name=root key_type=ec key_bits=256 ttl=87600h >/dev/null
+      root=$(bao read -field=certificate pki/cert/ca)
+      inter() {
+        mounted "$1" || bao secrets enable -path="$1" pki >/dev/null
+        bao secrets tune -max-lease-ttl=43800h "$1" >/dev/null
+        bao write "$1/config/urls" issuing_certificates="https://openbao.openbao.svc:8200/v1/$1/ca" >/dev/null
+        if ! signed "$1"; then
+          csr=$(bao write -field=csr "$1/intermediate/generate/internal" common_name="$2" key_type=ec key_bits=256)
+          crt=$(printf '%s' "$csr" | bao write -field=certificate pki/root/sign-intermediate csr=- format=pem ttl=43800h)
+          printf '%s\n%s\n' "$crt" "$root" | bao write "$1/intermediate/set-signed" certificate=- >/dev/null
+        fi
+      }
+      inter pki_db "bedrock database ca"
+      inter pki_failover "bedrock failover ca"
+      inter pki_openbao "bedrock openbao ca"
+      bao write pki_openbao/roles/openbao \
+        allowed_domains=openbao,openbao.openbao.svc,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+        allow_bare_domains=true allow_subdomains=false allow_glob_domains=false allow_wildcard_certificates=false \
+        allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true \
+        key_type=ec key_bits=256 ttl=8760h max_ttl=8760h >/dev/null
+      bao write pki_db/roles/db-server \
+        allow_any_name=true enforce_hostnames=true allow_wildcard_certificates=false allow_localhost=false allow_ip_sans=false \
+        server_flag=true client_flag=false key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+      bao write pki_db/roles/db-replication \
+        allowed_domains=streaming_replica allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+        allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+        key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+      bao write pki_db/roles/db-pooler \
+        allowed_domains=cnpg_pooler_pgbouncer allow_bare_domains=true enforce_hostnames=false cn_validations=disabled \
+        allow_localhost=false allow_ip_sans=false server_flag=false client_flag=true \
+        key_type=ec key_bits=256 ttl=720h max_ttl=720h no_store=true >/dev/null
+      bao write pki_failover/roles/bedrock-observer \
+        allowed_domains=bedrock-observer allow_bare_domains=true allow_subdomains=false allow_localhost=false allow_ip_sans=false \
+        server_flag=true client_flag=true key_type=ec key_bits=256 ttl=72h max_ttl=72h no_store=true >/dev/null
+  no_log: true
+  changed_when: false
+
+- name: OpenBao checks postgres against the database intermediate alone, so a leaf from another intermediate never passes (public, so a ConfigMap)
+  ansible.builtin.shell: |
+    set -euo pipefail
+    chain=$(printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao read -field=certificate pki_db/cert/ca')
+    printf '%s\n' "$chain" | grep -q 'BEGIN CERTIFICATE'
+    printf '%s\n' "$chain" | kubectl -n openbao create configmap openbao-db-ca --from-file=ca.crt=/dev/stdin --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
+  no_log: true
+  changed_when: false
+
+- name: OpenBao's own listener certificate
+  ansible.builtin.include_tasks: "{{ playbook_dir }}/../../rotations/openbao/openbao-cert.yml"

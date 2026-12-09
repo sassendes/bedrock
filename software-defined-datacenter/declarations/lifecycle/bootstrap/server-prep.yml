@@ -1,0 +1,126 @@
+---
+- name: Bring up RKE2 control-plane (first server)
+  hosts: server_init
+  become: true
+  tasks:
+    - name: Write RKE2 config (first server)
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../config/rke2-config.yaml.j2"
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+
+    - name: Start rke2-server
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+
+    - name: Wait for node-token
+      ansible.builtin.wait_for:
+        path: /var/lib/rancher/rke2/server/node-token
+        timeout: 900
+
+    - name: Read the node-token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/rke2/server/node-token
+      register: rke2_token_raw
+      no_log: true
+
+    - name: Stash token + URLs as facts
+      ansible.builtin.set_fact:
+        rke2_token: "{{ rke2_token_raw.content | b64decode | trim }}"
+        rke2_join_url: "https://{{ ansible_host }}:9345"
+        rke2_api_url: "https://{{ ansible_host }}:6443"
+      no_log: true
+
+    - name: Wait for kubeconfig
+      ansible.builtin.wait_for:
+        path: /etc/rancher/rke2/rke2.yaml
+        timeout: 900
+
+    - name: Private kubeconfig directory on the controller
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock"
+        state: directory
+        mode: "0700"
+
+    - name: Fetch kubeconfig to the controller
+      ansible.builtin.fetch:
+        src: /etc/rancher/rke2/rke2.yaml
+        dest: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        flat: true
+
+    - name: Rewrite kubeconfig 127.0.0.1 -> real IP
+      delegate_to: localhost
+      become: false
+      ansible.builtin.replace:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        regexp: 'https://127\.0\.0\.1:6443'
+        replace: "{{ rke2_api_url }}"
+
+    - name: Kubeconfig readable by its owner only
+      delegate_to: localhost
+      become: false
+      ansible.builtin.file:
+        path: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        mode: "0600"
+
+- name: Join remaining servers to HA control plane (one at a time)
+  hosts: server_join
+  become: true
+  serial: 1
+  tasks:
+    - name: Write RKE2 config (joining server)
+      no_log: true
+      vars:
+        rke2_join: true
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../config/rke2-config.yaml.j2"
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+
+    - name: Start rke2-server
+      ansible.builtin.systemd:
+        name: rke2-server
+        enabled: true
+        state: started
+
+    - name: Wait for this server's kubeconfig (joined and running)
+      ansible.builtin.wait_for:
+        path: /etc/rancher/rke2/rke2.yaml
+        timeout: 900
+
+- name: kubectl on every node
+  hosts: rke2_servers
+  become: true
+  tasks:
+    - name: Link RKE2 tools into PATH
+      ansible.builtin.file:
+        src: "/var/lib/rancher/rke2/bin/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        state: link
+        force: true
+      loop:
+        - kubectl
+        - crictl
+        - ctr
+
+    - name: Point kubectl at the RKE2 kubeconfig for every login shell
+      ansible.builtin.copy:
+        dest: /etc/profile.d/rke2.sh
+        mode: "0644"
+        content: |
+          export KUBECONFIG=/etc/rancher/rke2/rke2.yaml
+          export CRI_CONFIG_FILE=/var/lib/rancher/rke2/agent/etc/crictl.yaml
+
+    - name: etcd config owned by root (CIS 1.1.8)
+      ansible.builtin.file:
+        path: /var/lib/rancher/rke2/server/db/etcd/config
+        owner: root
+        group: root
+
+    - name: PKI certificates mode 600 (CIS 1.1.20)
+      ansible.builtin.shell: chmod 600 /var/lib/rancher/rke2/server/tls/*.crt
+      changed_when: false

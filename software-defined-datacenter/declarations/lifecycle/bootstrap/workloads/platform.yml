@@ -1,0 +1,47 @@
+- name: Wait for Kubernetes API to answer
+  tags: [always]
+  ansible.builtin.command: kubectl get --raw=/readyz
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: api_ready
+  until: api_ready.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
+
+- name: Look for a failover that already happened
+  ansible.builtin.shell: |
+    set -o pipefail
+    { kubectl get clusters.postgresql.cnpg.io -A -l bedrockctl.com/db-role=primary -o json 2>/dev/null || echo '{"items":[]}'; } \
+      | jq -r '[.items[] | select(.metadata.name != "cluster-1" or ((.metadata.annotations["cnpg.io/hibernation"] // "") == "on")) | .metadata.namespace + "/" + .metadata.name] | join(" ")'
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: moved_primary
+  changed_when: false
+
+- name: Never rerun the bootstrap after a failover
+  ansible.builtin.assert:
+    that: moved_primary.stdout | trim == ""
+    fail_msg: >-
+      the primary is no longer cluster-1 ({{ moved_primary.stdout | trim }}). The bootstrap would wait on the fenced
+      cluster-1 and apply cluster-2.yaml as a replica again, turning the live primary back into a replica of a dead
+      cluster. Change one component by applying its manifest instead, as the task guides describe.
+
+- name: Apply namespaces
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/platform/namespace.yaml"
+  register: platform_ns
+  until: platform_ns is succeeded
+  retries: 5
+  delay: 2
+
+
+- name: Apply priority classes
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/platform/priorityclasses.yaml"

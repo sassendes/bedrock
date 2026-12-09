@@ -1,0 +1,34 @@
+- name: Apply garage
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/storage/garage/garage.yaml"
+
+- name: Apply garage init job
+  kubernetes.core.k8s:
+    kubeconfig: "{{ kubeconfig }}"
+    state: present
+    src: "{{ repo_root }}/storage/garage/buckets.yaml"
+
+- name: Wait for garage init job complete
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Job
+    namespace: garage
+    name: garage-init
+  register: gjob
+  until: >
+    gjob.resources | default([]) | length > 0 and
+    (gjob.resources[0].status.succeeded | default(0)) >= 1
+  retries: 40
+  delay: 15
+
+- name: Revoke garage-init's secret access once its job is done
+  ansible.builtin.command: kubectl -n {{ item }} delete rolebinding garage-init --ignore-not-found
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  loop:
+    - cluster-1
+    - cluster-2
+    - cluster-3
+    - observability

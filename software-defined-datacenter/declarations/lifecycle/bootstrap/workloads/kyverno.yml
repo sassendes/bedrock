@@ -1,0 +1,78 @@
+- name: Download Kyverno v1.19.1 (checksum verified)
+  tags: [kyverno]
+  ansible.builtin.get_url:
+    url: https://github.com/kyverno/kyverno/releases/download/v1.19.1/install.yaml
+    dest: /tmp/kyverno-1.19.1.yaml
+    checksum: sha256:d3322cb346d3d42dd0f41e230b0d1d7bc5619960e1c36fdac4d9151d724b88e6
+    mode: "0644"
+    timeout: 120
+  register: kyverno_dl
+  until: kyverno_dl is succeeded
+  retries: 5
+  delay: 10
+
+- name: Install Kyverno v1.19.1 (policy admission must exist before validated workloads)
+  tags: [kyverno]
+  ansible.builtin.command: >
+    kubectl apply --server-side --force-conflicts
+    -f /tmp/kyverno-1.19.1.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: kyverno_install
+  until: kyverno_install.rc == 0
+  retries: 10
+  delay: 15
+
+- name: Wait for kyverno admission-controller Available
+  tags: [kyverno]
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Deployment
+    namespace: kyverno
+    name: kyverno-admission-controller
+  register: kyverno_ac
+  until: >
+    kyverno_ac.resources |default([]) |  length > 0 and
+    (kyverno_ac.resources[0].status.availableReplicas | default(0)) >= 1
+  retries: 30
+  delay: 10
+
+- name: Kyverno admission controller to 3 replicas (fail-closed needs no single point of failure)
+  tags: [kyverno]
+  ansible.builtin.command: kubectl -n kyverno scale deployment kyverno-admission-controller --replicas=3
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Kyverno admission controller on top priority, one replica per node
+  tags: [kyverno]
+  ansible.builtin.command: >
+    kubectl -n kyverno patch deployment kyverno-admission-controller --type merge
+    -p '{"spec":{"template":{"spec":{"priorityClassName":"system-cluster-critical","affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app.kubernetes.io/component":"admission-controller","app.kubernetes.io/instance":"kyverno"}},"topologyKey":"kubernetes.io/hostname"}]}}}}}}'
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Kyverno background controller on top priority (it runs the background scans)
+  tags: [kyverno]
+  ansible.builtin.command: >
+    kubectl -n kyverno patch deployment kyverno-background-controller --type merge
+    -p '{"spec":{"template":{"spec":{"priorityClassName":"system-cluster-critical"}}}}'
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for the kyverno admission controller rollout
+  tags: [kyverno]
+  ansible.builtin.command: kubectl -n kyverno rollout status deployment/kyverno-admission-controller --timeout=600s
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false
+
+
+- name: Apply Kyverno policies
+  tags: [kyverno]
+  ansible.builtin.command: kubectl apply -f {{ repo_root }}/kyverno/admission/
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: kyverno_apply
+  until: kyverno_apply.rc == 0
+  retries: 10
+  delay: 10
