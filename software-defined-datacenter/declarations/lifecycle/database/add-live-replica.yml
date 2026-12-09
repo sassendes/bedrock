@@ -5,7 +5,7 @@
   gather_facts: false
   vars:
     kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
-    repo_root: "{{ playbook_dir }}/.."
+    repo_root: "{{ playbook_dir }}/../.."
     tpl: "{{ repo_root }}/database/replica"
     instances: 3
     storage: 10Gi
@@ -30,7 +30,7 @@
         fail_msg: "namespace {{ replica }} already exists, pick a new name"
 
     - name: Find the primary from the role labels, never from a name
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/database-roles.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../rotations/failover/database-roles.yml"
 
     - name: Work out who follows whom
       ansible.builtin.set_fact:
@@ -105,7 +105,7 @@
       changed_when: true
 
     - name: The replica gets its certificates from OpenBao, the same database chain every cluster trusts
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../rotations/openbao/db-pki.yml"
       vars:
         db: "{{ replica }}"
 

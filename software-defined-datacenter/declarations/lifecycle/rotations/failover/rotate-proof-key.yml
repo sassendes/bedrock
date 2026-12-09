@@ -21,7 +21,7 @@
         fail_msg: "no proof key in {{ failover_dir }}/proof-keys, run the bootstrap first"
 
     - name: Find the primary from the role labels, never from a name
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/database-roles.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/database-roles.yml"
 
     - name: Make the new key
       ansible.builtin.shell: |

@@ -41,7 +41,7 @@ The same steps work for the PostgreSQL image, `imageName` in the database cluste
 
 ## Upgrade a bundled operator
 
-Kyverno, Longhorn, CloudNativePG, the Prometheus operator and Strimzi are installed from their release manifests by `software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml`. The bootstrap does more than apply them: it checks each download against a checksum, removes Longhorn's wildcard RBAC and its cluster-wide Secret read, moves the Prometheus operator out of `default`, and gives Kyverno's admission controller one replica per node, the top priority class and anti-affinity. Never apply a release URL directly, because that undoes all of it.
+Kyverno, Longhorn, CloudNativePG, the Prometheus operator and Strimzi are installed from their release manifests by `software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml`. The bootstrap does more than apply them: it checks each download against a checksum, removes Longhorn's wildcard RBAC and its cluster-wide Secret read, moves the Prometheus operator out of `default`, and gives Kyverno's admission controller one replica per node, the top priority class and anti-affinity. Never apply a release URL directly, because that undoes all of it.
 
 1. Download the new manifest and compute its checksum:
 
@@ -54,7 +54,7 @@ Kyverno, Longhorn, CloudNativePG, the Prometheus operator and Strimzi are instal
 3. Run only that operator's tasks. They are tagged `kyverno`, `longhorn`, `cnpg-operator`, `prometheus-operator` and `strimzi`:
 
    ```sh
-   ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml --tags longhorn
+   ansible-playbook -i software-defined-datacenter/declarations/lifecycle/config/hosts.ini software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml --tags longhorn
    ```
 
    Strimzi only installs with Kafka turned on, so add `-e kafka_enabled=true` for it. A tagged run skips the database tasks, so it also works after a failover, when a full bootstrap refuses to run.

@@ -31,4 +31,4 @@ Names are never reused: a name whose namespace or Garage bucket already exists i
 | `storage` | 10Gi |
 | `image` | the PostgreSQL image pinned in `database/cluster-1.yaml` |
 
-Pass them with `-e`, for example `ansible-playbook software-defined-datacenter/declarations/bootstrap/add-live-replica.yml -e replica=cluster-4 -e storage=20Gi`.
+Pass them with `-e`, for example `ansible-playbook software-defined-datacenter/declarations/lifecycle/database/add-live-replica.yml -e replica=cluster-4 -e storage=20Gi`.

@@ -9,12 +9,13 @@ description: "The files, variables and stages of the bootstrap and teardown play
 
 | Command | Runs |
 |---|---|
-| `make deploy` | `ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml` |
-| `make teardown` | `ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-teardown.yml` |
+| `make deploy` | `ansible-playbook -i software-defined-datacenter/declarations/lifecycle/config/hosts.ini software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml` |
+| `make teardown` | `ansible-playbook -i software-defined-datacenter/declarations/lifecycle/config/hosts.ini software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-teardown.yml` |
 | `make redeploy` | Teardown, then deploy |
 | `make check` | Syntax check of the bootstrap playbook against the example inventory, and `make check-allowlist` |
 | `make check-allowlist` | Fails if the three registry allowlist patterns are not identical |
 | `make rotate-openbao-cert` | Issues OpenBao a new listener certificate and swaps it in without downtime, see [rotate OpenBao's certificate]({{< relref "/docs/tasks/rotate-openbao-cert" >}}) |
+| `make rotate-openbao-seal` | Puts a new static seal key beside the old one, restarts every OpenBao pod, proves the new key alone unseals one pod and then removes the old key |
 | `make rotate-proof-key` | Rotates the failover controller's proof key with an overlap, no downtime |
 | `make rotate-grafana-password` | Sets a new Grafana admin password in Grafana, OpenBao and on the controller, no restart, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
 | `make add-replica REPLICA=<name>` | Adds a live replica behind the current primary, see [add a live replica]({{< relref "/docs/tasks/add-replica" >}}) |
@@ -55,7 +56,7 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | 6 | Kyverno, scaled to one admission replica per node, then its policies |
 | 7 | Longhorn, with its RBAC rewritten without wildcards |
 | 8 | CloudNativePG operator and prometheus-operator |
-| 9 | Longhorn encryption key and storage classes, then OpenBao: three pods on raft, initialized with 5 key shares and a threshold of 3, and unsealed. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |
+| 9 | Longhorn encryption key and storage classes, then OpenBao: three pods on raft, with a static seal key made once, initialized with 5 recovery shares and a threshold of 3, each pod unsealing itself. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |
 | 10 | cluster-1, the failover functions and the proof key loaded into it, the observer password set from OpenBao, the `openbao` and `bedrock_app` roles handed to OpenBao's database engine, its first backup, then cluster-2 and cluster-3 |
 | 11 | Poolers, scheduled backups and disruption budgets |
 | 12 | Event buses, if enabled |
@@ -81,7 +82,8 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | Path | Contents |
 |---|---|
 | `~/.bedrock/kubeconfig` | The admin kubeconfig |
-| `~/.bedrock/openbao-init.json` | OpenBao's unseal key shares and root token, mode 0600 |
+| `~/.bedrock/openbao-init.json` | OpenBao's recovery shares and root token, mode 0600 |
+| `~/.bedrock/openbao-seal.key`, `openbao-seal.id` | A copy of OpenBao's static seal key and its id, mode 0600. Without it a lost `openbao-seal` Secret means a lost OpenBao |
 | `~/.bedrock/grafana-admin` | Grafana's admin password, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/valkey-password`, `valkey-replica-password`, `valkey-sentinel-password` | Valkey's `app`, `replica` and `sentinel` passwords, also stored in OpenBao, mode 0600 |
 | `~/.bedrock/nats-route-password`, `nats-sys-password`, `nats-app-password` | NATS passwords, also stored in OpenBao, mode 0600 |

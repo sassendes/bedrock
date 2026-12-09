@@ -30,13 +30,13 @@ Valkey has no `default` user. Each login has its own user and password:
 Run the bootstrap with the variable set to `true`. For NATS:
 
 ```sh
-ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml -e nats_enabled=true
+ansible-playbook -i software-defined-datacenter/declarations/lifecycle/config/hosts.ini software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml -e nats_enabled=true
 ```
 
 Several at once:
 
 ```sh
-ansible-playbook -i software-defined-datacenter/declarations/bootstrap/hosts.ini software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml \
+ansible-playbook -i software-defined-datacenter/declarations/lifecycle/config/hosts.ini software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml \
   -e nats_enabled=true -e valkey_enabled=true
 ```
 
@@ -50,7 +50,7 @@ kubectl apply -f software-defined-datacenter/declarations/event-buses/nats.yaml
 kubectl apply -f software-defined-datacenter/declarations/event-buses/valkey.yaml
 ```
 
-Kafka also needs the Strimzi operator, which the bootstrap downloads, checks and patches first. Follow the Strimzi and Kafka tasks in `software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml` by hand.
+Kafka also needs the Strimzi operator, which the bootstrap downloads, checks and patches first. Follow the Strimzi and Kafka tasks in `software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml` by hand.
 {{< /note >}}
 
 ## Check it
@@ -69,4 +69,4 @@ The bootstrap makes the NATS and Valkey passwords once and stores them in OpenBa
 
 ## Make it permanent
 
-The `-e` flag applies to one run. To keep a bus on for every future deploy, set its variable to `true` in the `vars` block of the second play in `software-defined-datacenter/declarations/bootstrap/bedrock-bootstrap.yml`.
+The `-e` flag applies to one run. To keep a bus on for every future deploy, set its variable to `true` in the `vars` block of the second play in `software-defined-datacenter/declarations/lifecycle/bootstrap/bedrock-bootstrap.yml`.

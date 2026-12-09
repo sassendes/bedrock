@@ -12,8 +12,8 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 ## Deploy
 
 ```bash
-cp declarations/bootstrap/hosts.example.ini declarations/bootstrap/hosts.ini
-ansible-playbook -i declarations/bootstrap/hosts.ini declarations/bootstrap/bedrock-bootstrap.yml
+cp declarations/lifecycle/config/hosts.example.ini declarations/lifecycle/config/hosts.ini
+ansible-playbook -i declarations/lifecycle/config/hosts.ini declarations/lifecycle/bootstrap/bedrock-bootstrap.yml
 ```
 
 `make deploy` at the repository root runs the same playbook.

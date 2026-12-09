@@ -106,7 +106,12 @@ Both live in [`software-defined-datacenter/failover/`](software-defined-datacent
 ```text
 software-defined-datacenter/            the datacenter bedrock deploys
   declarations/                         everything the bootstrap applies
-    bootstrap/                          ansible playbooks, RKE2 and Cilium config, audit policy, proof key rotation
+    lifecycle/                          the ansible that stands the datacenter up and keeps it running
+      bootstrap/                        the bootstrap and the teardown
+      rotations/                        openbao, grafana and failover rotations with the task files they share
+      database/                         adding a live replica
+      config/                           RKE2 and Cilium config, the audit policy, the inventory example
+      dependencies/                     controller setup
     platform/                           reloader, namespaces, priority classes
     netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny
     kyverno/                            admission policies
@@ -146,13 +151,13 @@ Makefile                                deploy, teardown, add-replica, rotate-pr
 **1. Install Ansible dependencies.**
 
 ```sh
-sudo ./software-defined-datacenter/declarations/bootstrap/dependencies/ansible_deps.sh
+sudo ./software-defined-datacenter/declarations/lifecycle/dependencies/ansible_deps.sh
 ```
 
 **2. Configure your hosts.**
 
 ```sh
-cp software-defined-datacenter/declarations/bootstrap/hosts.example.ini software-defined-datacenter/declarations/bootstrap/hosts.ini
+cp software-defined-datacenter/declarations/lifecycle/config/hosts.example.ini software-defined-datacenter/declarations/lifecycle/config/hosts.ini
 ```
 
 Fill in `hosts.ini` with your machine details. The file is ignored by Git.

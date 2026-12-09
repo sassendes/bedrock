@@ -25,7 +25,7 @@
         fail_msg: "no openbao-seal Secret, or it still holds a previous key: finish or undo the last rotation first"
 
     - name: Every pod is unsealed before anything changes
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-unsealed.yml"
 
     - name: The old key and the new one
       ansible.builtin.set_fact:
@@ -53,7 +53,7 @@
       no_log: true
 
     - name: Both keys in the seal, the new one current
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-seal-secret.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-seal-secret.yml"
       vars:
         seal_key: "{{ new_key }}"
         seal_id: "{{ new_id }}"
@@ -69,10 +69,10 @@
         executable: /bin/bash
 
     - name: Every pod unsealed with both keys
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-unsealed.yml"
 
     - name: Only the new key in the seal
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-seal-secret.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-seal-secret.yml"
       vars:
         seal_key: "{{ new_key }}"
         seal_id: "{{ new_id }}"
@@ -83,12 +83,12 @@
           ansible.builtin.command: kubectl -n openbao delete pod openbao-2 --wait=true
 
         - name: openbao-2 unseals with the new key alone
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-unsealed.yml"
           vars:
             bao_pods_to_check: openbao-2
       rescue:
         - name: Put the old key back beside the new one
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-seal-secret.yml"
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-seal-secret.yml"
           vars:
             seal_key: "{{ new_key }}"
             seal_id: "{{ new_id }}"
@@ -99,7 +99,7 @@
           ansible.builtin.command: kubectl -n openbao delete pod openbao-2 --wait=true
 
         - name: openbao-2 unseals again
-          ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+          ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-unsealed.yml"
           vars:
             bao_pods_to_check: openbao-2
 
@@ -116,7 +116,7 @@
         executable: /bin/bash
 
     - name: Every pod unsealed with the new key alone
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-unsealed.yml"
 
     - name: The new key becomes the controller's copy and the old one is gone
       ansible.builtin.shell: |

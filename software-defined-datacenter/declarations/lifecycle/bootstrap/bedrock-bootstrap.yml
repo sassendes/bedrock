@@ -90,7 +90,7 @@
 
     - name: Audit policy
       ansible.builtin.copy:
-        src: audit-policy.yaml
+        src: "{{ playbook_dir }}/../config/audit-policy.yaml"
         dest: /etc/rancher/rke2/bedrock-audit.yaml
         mode: "0600"
 
@@ -103,7 +103,7 @@
 
     - name: Cilium config (Hubble)
       ansible.builtin.copy:
-        src: rke2-cilium-config.yaml
+        src: "{{ playbook_dir }}/../config/rke2-cilium-config.yaml"
         dest: /var/lib/rancher/rke2/server/manifests/rke2-cilium-config.yaml
         mode: "0600"
 
@@ -114,7 +114,7 @@
   tasks:
     - name: Write RKE2 config (first server)
       ansible.builtin.template:
-        src: rke2-config.yaml.j2
+        src: "{{ playbook_dir }}/../config/rke2-config.yaml.j2"
         dest: /etc/rancher/rke2/config.yaml
         mode: "0600"
 
@@ -186,7 +186,7 @@
       vars:
         rke2_join: true
       ansible.builtin.template:
-        src: rke2-config.yaml.j2
+        src: "{{ playbook_dir }}/../config/rke2-config.yaml.j2"
         dest: /etc/rancher/rke2/config.yaml
         mode: "0600"
 
@@ -240,14 +240,14 @@
   gather_facts: false
   vars:
     kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
-    repo_root: "{{ playbook_dir }}/.."
+    repo_root: "{{ playbook_dir }}/../.."
     nats_enabled: false
     valkey_enabled: false
     kafka_enabled: false
     failover_enabled: true
     failover_dir: "{{ lookup('env', 'HOME') }}/.bedrock/failover"
     failover_deploy: "{{ repo_root }}/failover/failover-basic"
-    failover_sql: "{{ playbook_dir }}/../../failover/failover-basic/observe/heartbeat.sql"
+    failover_sql: "{{ playbook_dir }}/../../../failover/failover-basic/observe/heartbeat.sql"
   tasks:
     - name: Wait for Kubernetes API to answer
       tags: [always]
@@ -718,7 +718,7 @@
       no_log: true
 
     - name: Every OpenBao pod unseals itself as it joins raft
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-unsealed.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../rotations/openbao/openbao-unsealed.yml"
 
     - name: Wait for all three OpenBao pods ready
       kubernetes.core.k8s_info:
@@ -948,7 +948,7 @@
       changed_when: false
 
     - name: OpenBao's own listener certificate
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-cert.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../rotations/openbao/openbao-cert.yml"
 
     - name: Apply garage
       kubernetes.core.k8s:
@@ -986,7 +986,7 @@
         - observability
 
     - name: Every database cluster gets its certificates from OpenBao before it starts
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/db-pki.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/../rotations/openbao/db-pki.yml"
       vars:
         db: "{{ db_name }}"
       loop:

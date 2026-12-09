@@ -7,4 +7,4 @@
     force_openbao_cert: true
   tasks:
     - name: Issue, hand to every pod and reload
-      ansible.builtin.include_tasks: "{{ playbook_dir }}/tasks/openbao-cert.yml"
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/openbao-cert.yml"

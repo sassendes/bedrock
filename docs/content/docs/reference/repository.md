@@ -7,8 +7,10 @@ description: "Where each part of a tenant lives in the repository."
 
 | Path | Contents |
 |---|---|
-| `software-defined-datacenter/declarations/bootstrap/` | Ansible playbooks, the inventory example, the RKE2 configuration template, the RKE2 audit policy and the Cilium configuration |
-| `software-defined-datacenter/declarations/bootstrap/tasks/` | Task files shared by the playbooks, such as finding the primary from the role labels |
+| `software-defined-datacenter/declarations/lifecycle/bootstrap/` | The bootstrap and the teardown |
+| `software-defined-datacenter/declarations/lifecycle/rotations/` | Rotations for OpenBao, Grafana and the failover proof key, with the task files they share |
+| `software-defined-datacenter/declarations/lifecycle/database/` | Adding a live replica |
+| `software-defined-datacenter/declarations/lifecycle/config/` | The inventory example, the RKE2 configuration template, the RKE2 audit policy and the Cilium configuration |
 | `software-defined-datacenter/declarations/platform/` | Namespaces, priority classes and the ValidatingAdmissionPolicy, Reloader |
 | `software-defined-datacenter/declarations/kyverno/` | Kyverno policies and the admission controller's disruption budget |
 | `software-defined-datacenter/declarations/netpols/` | Cilium network policies, one file per namespace, plus the cluster-wide default deny |
@@ -21,7 +23,7 @@ description: "Where each part of a tenant lives in the repository."
 | `software-defined-datacenter/declarations/openbao/` | OpenBao: three pods on raft |
 | `software-defined-datacenter/declarations/secrets-store/` | The Secrets Store CSI driver and the OpenBao CSI provider |
 | `software-defined-datacenter/declarations/secrets/` | The Longhorn encryption settings. The key itself is made by the bootstrap |
-| `software-defined-datacenter/declarations/bootstrap/dependencies/` | Controller setup |
+| `software-defined-datacenter/declarations/lifecycle/dependencies/` | Controller setup |
 | `software-defined-datacenter/failover/failover-basic/` | The failover controller's Go code, its Dockerfile and its TLA+ models |
 | `software-defined-datacenter/failover/failover-advanced/` | The beatstore's Go code and the TLA+ models for the failover between sites |
 | `.github/workflows/` | Builds and publishes the failover controller's image |
@@ -31,6 +33,6 @@ description: "Where each part of a tenant lives in the repository."
 
 ## Conventions
 
-- Every manifest is plain YAML applied by the bootstrap. The only templates are Ansible's: `software-defined-datacenter/declarations/database/replica/*.j2`, rendered by `make add-replica`, and `software-defined-datacenter/declarations/bootstrap/rke2-config.yaml.j2`, the RKE2 configuration for every server.
+- Every manifest is plain YAML applied by the bootstrap. The only templates are Ansible's: `software-defined-datacenter/declarations/database/replica/*.j2`, rendered by `make add-replica`, and `software-defined-datacenter/declarations/lifecycle/config/rke2-config.yaml.j2`, the RKE2 configuration for every server.
 - YAML files carry no comments and Go code only a few. Explanations live in these docs.
-- `software-defined-datacenter/declarations/bootstrap/hosts.example.ini` holds placeholders only. The real `hosts.ini` is listed in `.gitignore`, so it stays out of the repository.
+- `software-defined-datacenter/declarations/lifecycle/config/hosts.example.ini` holds placeholders only. The real `hosts.ini` is listed in `.gitignore`, so it stays out of the repository.

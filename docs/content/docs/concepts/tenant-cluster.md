@@ -39,7 +39,7 @@ CloudNativePG runs a primary PostgreSQL cluster and replica clusters that follow
 
 ## Secrets
 
-OpenBao runs as three pods on raft in its own namespace. The bootstrap initializes it and unseals it, and keeps the key shares on the controller machine only.
+OpenBao runs as three pods on raft in its own namespace. It unseals itself after every restart with a static seal key held in a Kubernetes Secret, so a power cut never leaves it waiting for a human. The bootstrap makes that key once and keeps a copy with the recovery shares and the root token on the controller machine only.
 
 ## Observability and runtime security
 
