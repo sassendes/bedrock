@@ -60,37 +60,6 @@ spec:
       max_client_conn: "1000"
       default_pool_size: "25"
 ---
-apiVersion: postgresql.cnpg.io/v1
-kind: Pooler
-metadata:
-  name: cluster-3-pooler-rw
-  namespace: cluster-3
-spec:
-  template:
-    spec:
-      priorityClassName: bedrock-data
-      containers:
-        - name: pgbouncer
-          resources:
-            requests:
-              cpu: 50m
-              memory: 64Mi
-            limits:
-              cpu: 500m
-              memory: 256Mi
-  cluster:
-    name: cluster-3
-  instances: 2
-  type: rw
-  pgbouncer:
-    poolMode: transaction
-    authQuerySecret:
-      name: cluster-3-pki-pooler
-    authQuery: SELECT usename, passwd FROM public.user_search($1)
-    parameters:
-      max_client_conn: "1000"
-      default_pool_size: "25"
----
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
@@ -112,14 +81,3 @@ spec:
   selector:
     matchLabels:
       cnpg.io/poolerName: cluster-2-pooler-rw
----
-apiVersion: policy/v1
-kind: PodDisruptionBudget
-metadata:
-  name: cluster-3-pooler-rw
-  namespace: cluster-3
-spec:
-  minAvailable: 1
-  selector:
-    matchLabels:
-      cnpg.io/poolerName: cluster-3-pooler-rw
