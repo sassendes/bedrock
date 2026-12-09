@@ -1,7 +1,7 @@
 zones:
   main: [main-1, main-2, main-3]
   dr: [dr-1, dr-2]
-  backup: [backup-1]
+  streams: [streams-1]
 
 pools:
   control-plane:
@@ -29,5 +29,5 @@ pools:
     placement: {dr-1: 2}
   dr-cluster-2:
     placement: {dr-2: 2}
-  backup:
-    placement: {backup-1: 2}
+  dr-pvc-streams:
+    placement: {streams-1: 2}

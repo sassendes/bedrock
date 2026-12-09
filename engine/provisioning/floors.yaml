@@ -8,9 +8,12 @@ pools:
   db-cluster-2: {vcpu: 4, ram_gb: 16, grows_with: data}
   db-cluster-3: {vcpu: 4, ram_gb: 16}
   event-buses:
-    without_kafka: {vcpu: 4, ram_gb: 16}
-    with_kafka: {vcpu: 8, ram_gb: 32}
+    per_bus:
+      nats: {vcpu: 4, ram_gb: 16}
+      valkey: {vcpu: 4, ram_gb: 16}
+      kafka: {vcpu: 8, ram_gb: 32}
+    combine: sum
   dr-control-plane: {vcpu: 4, ram_gb: 8}
   dr-cluster-1: {same_as: db-cluster-1}
   dr-cluster-2: {same_as: db-cluster-2}
-  backup: {vcpu: 2, ram_gb: 4}
+  dr-pvc-streams: {vcpu: 2, ram_gb: 4}
