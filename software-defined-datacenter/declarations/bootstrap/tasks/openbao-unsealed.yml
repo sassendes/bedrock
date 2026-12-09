@@ -1,0 +1,18 @@
+- name: Wait for every OpenBao pod to unseal itself
+  ansible.builtin.shell: |
+    set -u
+    for pod in ${PODS}; do
+      done_ok=no
+      for try in $(seq 1 30); do
+        if kubectl -n openbao exec "$pod" -c openbao -- bao status -format=json 2>/dev/null | grep -q '"sealed": false'; then
+          done_ok=yes
+          break
+        fi
+        sleep 10
+      done
+      if [ "$done_ok" != yes ]; then echo "$pod is still sealed"; exit 1; fi
+    done
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+    PODS: "{{ bao_pods_to_check | default('openbao-0 openbao-1 openbao-2') }}"
+  changed_when: false

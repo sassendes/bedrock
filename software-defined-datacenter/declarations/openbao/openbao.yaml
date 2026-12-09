@@ -80,7 +80,7 @@ spec:
       containers:
         - name: openbao
           image: quay.io/openbao/openbao:2.7.2@sha256:5046911075e137e154ce49ab051502f4ec7cf367d484ae4a4dce665d9b90561f
-          command: ["/usr/bin/bao", "server", "-config=/openbao/config/config.hcl"]
+          command: ["/usr/bin/bao", "server", "-config=/openbao/config/config.hcl", "-config=/openbao/seal/seal.hcl"]
           env:
             - name: POD_NAME
               valueFrom:
@@ -144,6 +144,9 @@ spec:
             - name: tls
               mountPath: /openbao/tls
               readOnly: true
+            - name: seal
+              mountPath: /openbao/seal
+              readOnly: true
             - name: db-ca
               mountPath: /etc/bedrock/db-ca
               readOnly: true
@@ -156,6 +159,10 @@ spec:
         - name: tls
           secret:
             secretName: openbao-tls
+            defaultMode: 0440
+        - name: seal
+          secret:
+            secretName: openbao-seal
             defaultMode: 0440
         - name: db-ca
           configMap:
