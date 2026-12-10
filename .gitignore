@@ -1,1 +1,7 @@
 software-defined-datacenter/declarations/lifecycle/config/hosts.ini
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+*.tfvars
+!example.tfvars
