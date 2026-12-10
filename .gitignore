@@ -4,4 +4,3 @@ software-defined-datacenter/declarations/lifecycle/config/hosts.ini
 *.tfstate.backup
 *.tfplan
 *.tfvars
-!example.tfvars

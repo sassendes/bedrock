@@ -2,11 +2,11 @@ pools:
   control-plane: {vcpu: 4, ram_gb: 8}
   platform: {vcpu: 4, ram_gb: 8}
   observability: {vcpu: 4, ram_gb: 16}
-  app: {vcpu: 4, ram_gb: 8}
-  edge: {vcpu: 4, ram_gb: 8}
-  db-cluster-1: {vcpu: 4, ram_gb: 16, grows_with: data}
-  db-cluster-2: {vcpu: 4, ram_gb: 16, grows_with: data}
-  db-cluster-3: {vcpu: 4, ram_gb: 16}
+  app: {vcpu: 8, ram_gb: 16}
+  edge: {vcpu: 8, ram_gb: 16}
+  db-cluster-1: {vcpu: 8, ram_gb: 32, grows_with: data}
+  db-cluster-2: {vcpu: 8, ram_gb: 32, grows_with: data}
+  db-cluster-3: {vcpu: 8, ram_gb: 32}
   event-buses:
     per_bus:
       nats: {vcpu: 4, ram_gb: 16}
@@ -16,4 +16,6 @@ pools:
   dr-control-plane: {vcpu: 4, ram_gb: 8}
   dr-cluster-1: {same_as: db-cluster-1}
   dr-cluster-2: {same_as: db-cluster-2}
+  dr-edge: {same_as: edge}
   dr-pvc-streams: {vcpu: 2, ram_gb: 4}
+  streams-edge: {vcpu: 2, ram_gb: 4}

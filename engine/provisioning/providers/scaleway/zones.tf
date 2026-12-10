@@ -8,6 +8,7 @@ locals {
     dr-1      = "nl-ams-1"
     dr-2      = "nl-ams-2"
     streams-1 = "pl-waw-1"
+    streams-2 = "pl-waw-2"
   }
 
   pools = {
@@ -25,6 +26,7 @@ locals {
             slot   = slot
             zone   = local.zones[slot]
             region = regex("^[a-z]+-[a-z]+", local.zones[slot])
+            public = try(pool.public, false)
           }
         ]
       ]

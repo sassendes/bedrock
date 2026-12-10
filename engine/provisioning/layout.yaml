@@ -1,7 +1,7 @@
 zones:
   main: [main-1, main-2, main-3]
   dr: [dr-1, dr-2]
-  streams: [streams-1]
+  streams: [streams-1, streams-2]
 
 pools:
   control-plane:
@@ -13,6 +13,7 @@ pools:
   app:
     placement: {main-1: 1, main-2: 1, main-3: 1}
   edge:
+    public: true
     placement: {main-1: 1, main-2: 1, main-3: 1}
   db-cluster-1:
     placement: {main-1: 3}
@@ -29,5 +30,11 @@ pools:
     placement: {dr-1: 2}
   dr-cluster-2:
     placement: {dr-2: 2}
+  dr-edge:
+    public: true
+    placement: {dr-1: 1, dr-2: 1}
   dr-pvc-streams:
-    placement: {streams-1: 2}
+    placement: {streams-1: 1, streams-2: 1}
+  streams-edge:
+    public: true
+    placement: {streams-1: 1, streams-2: 1}

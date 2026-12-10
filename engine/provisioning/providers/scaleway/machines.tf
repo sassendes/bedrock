@@ -63,7 +63,7 @@ resource "scaleway_instance_placement_group" "pool" {
 }
 
 resource "scaleway_instance_ip" "public" {
-  for_each = var.public_ips ? local.machines : {}
+  for_each = { for name, machine in local.machines : name => machine if var.public_ips || machine.public }
 
   zone = each.value.zone
   type = "routed_ipv4"
@@ -78,7 +78,7 @@ resource "scaleway_instance_server" "machine" {
   image              = "ubuntu_noble"
   zone               = each.value.zone
   enable_dynamic_ip  = false
-  ip_id              = var.public_ips ? scaleway_instance_ip.public[each.key].id : null
+  ip_id              = try(scaleway_instance_ip.public[each.key].id, null)
   placement_group_id = try(scaleway_instance_placement_group.pool["${each.value.pool}|${each.value.zone}"].id, null)
 
   tags = [
