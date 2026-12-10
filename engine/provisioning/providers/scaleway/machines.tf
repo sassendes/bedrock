@@ -13,7 +13,18 @@ locals {
         local.floors_file[floor.same_as].ram_gb,
         sum(concat([0], [for bus in var.event_buses : floor.per_bus[bus].ram_gb])),
       )
+      disk_gb = try(
+        floor.disk_gb,
+        local.floors_file[floor.same_as].disk_gb,
+        sum(concat([0], [for bus in var.event_buses : floor.per_bus[bus].disk_gb])),
+      )
+      iops  = try(floor.iops, local.floors_file[floor.same_as].iops, 5000)
+      grows = try(floor.grows_with, local.floors_file[floor.same_as].grows_with, "") == "data"
     }
+  }
+
+  disks = {
+    for name, floor in local.floors : name => max(floor.disk_gb, floor.grows ? var.expected_data_gb * 3 : 0)
   }
 
   missing_types = setsubtract(keys(local.pools), keys(var.instance_types))
@@ -88,6 +99,13 @@ resource "scaleway_instance_server" "machine" {
     "zone:${each.value.zone}",
   ]
 
+  root_volume {
+    volume_type           = "sbs_volume"
+    size_in_gb            = local.disks[each.value.pool]
+    sbs_iops              = local.floors[each.value.pool].iops
+    delete_on_termination = true
+  }
+
   private_network {
     pn_id = scaleway_vpc_private_network.region[each.value.region].id
   }
@@ -101,6 +119,11 @@ resource "scaleway_instance_server" "machine" {
         data.scaleway_instance_server_type.chosen["${lookup(var.instance_types, each.value.pool, "")}|${each.value.zone}"].ram >= local.floors[each.value.pool].ram_gb * 1000000000
       )
       error_message = "${each.key} uses a type under the ${each.value.pool} floor of ${local.floors[each.value.pool].vcpu} vCPU and ${local.floors[each.value.pool].ram_gb} GB."
+    }
+
+    precondition {
+      condition     = data.scaleway_instance_server_type.chosen["${lookup(var.instance_types, each.value.pool, "")}|${each.value.zone}"].availability != "shortage"
+      error_message = "${lookup(var.instance_types, each.value.pool, "")} is out of stock in ${each.value.zone} for ${each.key}."
     }
   }
 }

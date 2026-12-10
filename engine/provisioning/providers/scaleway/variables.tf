@@ -18,6 +18,16 @@ variable "event_buses" {
   }
 }
 
+variable "expected_data_gb" {
+  type    = number
+  default = 0
+
+  validation {
+    condition     = var.expected_data_gb >= 0
+    error_message = "expected_data_gb cannot be negative."
+  }
+}
+
 variable "project_id" {
   type = string
 }
