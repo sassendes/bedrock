@@ -30,7 +30,8 @@ locals {
   missing_types = setsubtract(keys(local.pools), keys(var.instance_types))
 
   chosen_types = toset([
-    for machine in values(local.machines) : "${lookup(var.instance_types, machine.pool, "")}|${machine.zone}"
+    for machine in values(local.machines) : "${var.instance_types[machine.pool]}|${machine.zone}"
+    if contains(keys(var.instance_types), machine.pool)
   ])
 
   groups = {
@@ -114,15 +115,16 @@ resource "scaleway_instance_server" "machine" {
 
   lifecycle {
     precondition {
-      condition = (
-        data.scaleway_instance_server_type.chosen["${lookup(var.instance_types, each.value.pool, "")}|${each.value.zone}"].cpu >= local.floors[each.value.pool].vcpu &&
-        data.scaleway_instance_server_type.chosen["${lookup(var.instance_types, each.value.pool, "")}|${each.value.zone}"].ram >= local.floors[each.value.pool].ram_gb * 1000000000
+      condition = try(
+        data.scaleway_instance_server_type.chosen["${var.instance_types[each.value.pool]}|${each.value.zone}"].cpu >= local.floors[each.value.pool].vcpu &&
+        data.scaleway_instance_server_type.chosen["${var.instance_types[each.value.pool]}|${each.value.zone}"].ram >= local.floors[each.value.pool].ram_gb * 1000000000,
+        true
       )
       error_message = "${each.key} uses a type under the ${each.value.pool} floor of ${local.floors[each.value.pool].vcpu} vCPU and ${local.floors[each.value.pool].ram_gb} GB."
     }
 
     precondition {
-      condition     = data.scaleway_instance_server_type.chosen["${lookup(var.instance_types, each.value.pool, "")}|${each.value.zone}"].availability != "shortage"
+      condition     = try(data.scaleway_instance_server_type.chosen["${var.instance_types[each.value.pool]}|${each.value.zone}"].availability != "shortage", true)
       error_message = "${lookup(var.instance_types, each.value.pool, "")} is out of stock in ${each.value.zone} for ${each.key}."
     }
   }

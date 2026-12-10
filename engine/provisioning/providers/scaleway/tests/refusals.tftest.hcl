@@ -72,6 +72,32 @@ run "refuses_a_pool_with_no_instance_type" {
   expect_failures = [terraform_data.inputs]
 }
 
+run "refuses_a_bus_on_with_no_bus_type" {
+  command = plan
+
+  variables {
+    event_buses = ["kafka"]
+    instance_types = {
+      control-plane    = "POP2-HC-4C-8G"
+      platform         = "POP2-HC-4C-8G"
+      observability    = "POP2-4C-16G"
+      app              = "POP2-HC-8C-16G"
+      edge             = "POP2-HC-8C-16G"
+      db-cluster-1     = "POP2-8C-32G"
+      db-cluster-2     = "POP2-8C-32G"
+      db-cluster-3     = "POP2-8C-32G"
+      dr-control-plane = "POP2-HC-4C-8G"
+      dr-cluster-1     = "POP2-8C-32G"
+      dr-cluster-2     = "POP2-8C-32G"
+      dr-edge          = "POP2-HC-8C-16G"
+      dr-pvc-streams   = "POP2-HC-2C-4G"
+      streams-edge     = "POP2-HC-2C-4G"
+    }
+  }
+
+  expect_failures = [terraform_data.inputs]
+}
+
 run "refuses_a_type_with_too_few_cpus" {
   command = plan
 
