@@ -28,3 +28,7 @@ terraform {
     }
   }
 }
+
+provider "scaleway" {
+  project_id = var.project_id
+}

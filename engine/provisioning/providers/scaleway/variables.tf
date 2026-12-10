@@ -17,3 +17,25 @@ variable "event_buses" {
     error_message = "event_buses only takes nats, valkey and kafka."
   }
 }
+
+variable "project_id" {
+  type = string
+}
+
+variable "ssh_public_key" {
+  type = string
+
+  validation {
+    condition     = can(regex("^ssh-(ed25519|rsa) ", var.ssh_public_key))
+    error_message = "ssh_public_key must be an ssh-ed25519 or ssh-rsa public key."
+  }
+}
+
+variable "instance_types" {
+  type = map(string)
+}
+
+variable "public_ips" {
+  type    = bool
+  default = true
+}
