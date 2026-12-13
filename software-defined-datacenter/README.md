@@ -5,7 +5,7 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 | Part | What it holds |
 |---|---|
 | [`declarations/`](declarations/) | Everything the bootstrap applies. The Ansible playbooks and every Kubernetes manifest. |
-| [`failover/`](failover/) | The Go controllers that move the primary database. failover-basic inside a site and failover-advanced between sites. |
+| [`failover/`](failover/) | The Go controller that moves the primary database inside a site. |
 | [`edge/`](edge/) | The way in and out of the datacenter. |
 | [`dr/`](dr/) | The sites that take over when this one is gone. |
 

@@ -17,7 +17,6 @@ Everything bedrock deploys lives in `software-defined-datacenter/`. Kubernetes m
 ```bash
 make check
 cd software-defined-datacenter/failover/failover-basic && make vet test
-cd software-defined-datacenter/failover/failover-advanced/beatstore && make vet test
 ```
 
 ## Releases

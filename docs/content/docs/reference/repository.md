@@ -26,7 +26,6 @@ description: "Where each part of a tenant lives in the repository."
 | `software-defined-datacenter/declarations/secrets/` | The Longhorn encryption settings. The key itself is made by the bootstrap |
 | `software-defined-datacenter/declarations/lifecycle/dependencies/` | Controller setup |
 | `software-defined-datacenter/failover/failover-basic/` | The failover controller's Go code, its Dockerfile and its TLA+ models |
-| `software-defined-datacenter/failover/failover-advanced/` | The beatstore's Go code and the TLA+ models for the failover between sites |
 | `.github/workflows/` | Builds and publishes the failover controller's image |
 | `docs/` | This documentation site |
 | `reports/` | The CIS 1.9 self-assessment |

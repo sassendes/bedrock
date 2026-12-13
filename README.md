@@ -97,9 +97,7 @@ Bedrock ships its own PostgreSQL failover.
 >
 > A whole PostgreSQL cluster was killed. Cluster-2 took writes 57 seconds later with zero bytes lost.
 
-**failover-advanced** is the failover between sites. It takes over once the edge and DR exist. Its beatstore is built and the first TLA+ models exist.
-
-Both live in [`software-defined-datacenter/failover/`](software-defined-datacenter/failover/).
+It lives in [`software-defined-datacenter/failover/`](software-defined-datacenter/failover/).
 
 ## Repository layout
 
@@ -127,10 +125,9 @@ software-defined-datacenter/            the datacenter bedrock deploys
     secrets/                            the Longhorn encryption settings, the key itself is made by the bootstrap
   failover/
     failover-basic/                     the in-site failover controller: Go code, Dockerfile, TLA+ models
-    failover-advanced/                  the failover between sites: the beatstore and the TLA+ models
   edge/                                 the firewall pair, WireGuard and ingress
   dr/                                   the DR sites
-.github/workflows/                      builds the failover and beatstore images and the docs site
+.github/workflows/                      builds the failover image and the docs site
 docs/                                   the documentation site
 reports/                                the CIS benchmark report
 go.work                                 ties every Go module in the repo together
@@ -191,7 +188,7 @@ For the complete deployment walkthrough, see the [First Tenant guide](https://be
 
 The platform runs end to end on a production cluster.
 
-failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 took writes 57 seconds later with zero bytes lost. Its next version is designed, with the beatstore built and the first models of the court checked.
+failover-basic is built, model checked and tested live. A whole PostgreSQL cluster was killed and cluster-2 took writes 57 seconds later with zero bytes lost.
 
 ---
 
