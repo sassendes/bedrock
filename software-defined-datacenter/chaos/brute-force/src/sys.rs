@@ -44,9 +44,8 @@ pub fn spin(seconds: u64) {
 }
 
 pub fn cpus() -> usize {
-    thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1)
+    let count = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_CONF) };
+    usize::try_from(count).unwrap_or(1).max(1)
 }
 
 pub fn pin_to(cpu: usize) -> io::Result<()> {

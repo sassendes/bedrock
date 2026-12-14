@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::net::Ipv4Addr;
 use std::os::unix::fs::PermissionsExt;
@@ -8,6 +9,9 @@ use crate::host::Host;
 
 const KERNEL_THREAD: u64 = 0x0020_0000;
 const DEEPEST: usize = 32;
+const ETHERNET: i64 = 1;
+const LOOPBACK: i64 = 772;
+const ETHERNET_HEADER: u32 = 14;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Want {
@@ -34,26 +38,48 @@ pub fn pids(host: &Host) -> Vec<u32> {
     let Ok(entries) = fs::read_dir(&host.proc) else {
         return Vec::new();
     };
-    let mut pids: Vec<u32> = entries
+    let parents: HashMap<u32, u32> = entries
         .filter_map(|e| e.ok()?.file_name().to_str()?.parse().ok())
-        .filter(|&pid| pid != 1 && !is_kernel_thread(host, pid))
+        .filter(|&pid| pid != 1)
+        .filter_map(|pid| {
+            let (parent, flags) = parent_and_flags(host, pid)?;
+            (flags & KERNEL_THREAD == 0).then_some((pid, parent))
+        })
+        .collect();
+    let mut pids: Vec<u32> = parents
+        .keys()
+        .copied()
+        .filter(|&pid| !from_hulk(&parents, pid, host.hulk))
         .collect();
     pids.sort_unstable();
     pids
 }
 
+fn from_hulk(parents: &HashMap<u32, u32>, pid: u32, hulk: u32) -> bool {
+    let mut at = pid;
+    for _ in 0..parents.len() + 1 {
+        if at == hulk {
+            return true;
+        }
+        match parents.get(&at) {
+            Some(&parent) if parent > 1 => at = parent,
+            _ => return false,
+        }
+    }
+    false
+}
+
+fn parent_and_flags(host: &Host, pid: u32) -> Option<(u32, u64)> {
+    let stat = fs::read_to_string(host.proc.join(pid.to_string()).join("stat")).ok()?;
+    let after_name = &stat[stat.rfind(')')? + 1..];
+    let mut fields = after_name.split_whitespace();
+    let parent = fields.nth(1)?.parse().ok()?;
+    let flags = fields.nth(4)?.parse().ok()?;
+    Some((parent, flags))
+}
+
 pub fn is_kernel_thread(host: &Host, pid: u32) -> bool {
-    let Ok(stat) = fs::read_to_string(host.proc.join(pid.to_string()).join("stat")) else {
-        return true;
-    };
-    let Some(after_name) = stat.rfind(')').map(|i| &stat[i + 1..]) else {
-        return true;
-    };
-    let flags = after_name
-        .split_whitespace()
-        .nth(6)
-        .and_then(|f| f.parse::<u64>().ok());
-    flags.is_none_or(|f| f & KERNEL_THREAD != 0)
+    parent_and_flags(host, pid).is_none_or(|(_, flags)| flags & KERNEL_THREAD != 0)
 }
 
 pub fn process_name(host: &Host, pid: u32) -> String {
@@ -143,6 +169,13 @@ pub fn interface_index(host: &Host, name: &str) -> Option<u32> {
         .trim()
         .parse()
         .ok()
+}
+
+pub fn link_header(host: &Host, name: &str) -> u32 {
+    match read_number(&host.sys_at(&format!("class/net/{name}/type"))) {
+        Some(ETHERNET | LOOPBACK) | None => ETHERNET_HEADER,
+        Some(_) => 0,
+    }
 }
 
 pub fn block_devices(host: &Host) -> Vec<String> {

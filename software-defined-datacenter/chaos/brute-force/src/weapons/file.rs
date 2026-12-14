@@ -1,6 +1,7 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::PathBuf;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 
 use super::{Stomp, Weapon};
 use crate::dice::Dice;
@@ -18,6 +19,18 @@ pub enum Damage {
 }
 
 pub struct File;
+
+pub fn open_in_place(path: &Path, append: bool) -> io::Result<fs::File> {
+    let mut options = OpenOptions::new();
+    if append {
+        options.append(true);
+    } else {
+        options.write(true);
+    }
+    options
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+}
 
 pub struct FilePlan {
     pub path: PathBuf,
@@ -88,18 +101,15 @@ impl Stomp for FilePlan {
                 Ok(format!("deleted {}", path.display()))
             }
             Damage::Empty => {
-                OpenOptions::new().write(true).open(path)?.set_len(0)?;
+                open_in_place(path, false)?.set_len(0)?;
                 Ok(format!("emptied {}", path.display()))
             }
             Damage::Cut(length) => {
-                OpenOptions::new()
-                    .write(true)
-                    .open(path)?
-                    .set_len(*length)?;
+                open_in_place(path, false)?.set_len(*length)?;
                 Ok(format!("cut {} to {length} bytes", path.display()))
             }
             Damage::Corrupt(bytes) => {
-                let mut file = OpenOptions::new().write(true).open(path)?;
+                let mut file = open_in_place(path, false)?;
                 for (at, value) in bytes {
                     file.seek(SeekFrom::Start(*at))?;
                     file.write_all(&[*value])?;
@@ -112,7 +122,7 @@ impl Stomp for FilePlan {
                 ))
             }
             Damage::Garbage(bytes) => {
-                let mut file = OpenOptions::new().append(true).open(path)?;
+                let mut file = open_in_place(path, true)?;
                 file.write_all(bytes)?;
                 file.sync_all()?;
                 Ok(format!(

@@ -5,6 +5,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 use brute_force::pick::{self, Want};
+use brute_force::weapons::net::{Mode, NetPlan};
 use brute_force::weapons::{self, sysctl};
 use common::{Scratch, dice};
 
@@ -96,7 +97,101 @@ fn real_pids_never_include_pid_1_or_kernel_threads() {
     let pids = pick::pids(&host);
     assert!(!pids.contains(&1));
     assert!(!pids.contains(&2));
-    assert!(pids.contains(&std::process::id()));
+    assert!(!pids.contains(&std::process::id()));
+}
+
+#[test]
+fn pids_skip_the_hulk_and_everything_it_forked() {
+    let s = fake_node();
+    s.file(
+        "proc/90/stat",
+        "90 (brute-force) S 42 90 90 0 -1 4194560 0 0",
+    );
+    s.file(
+        "proc/91/stat",
+        "91 (brute-force) S 90 90 90 0 -1 4194560 0 0",
+    );
+    let mut host = s.host();
+    host.hulk = 42;
+    assert_eq!(pick::pids(&host), vec![77]);
+    host.hulk = 90;
+    assert_eq!(pick::pids(&host), vec![42, 77]);
+}
+
+#[test]
+fn the_link_type_decides_the_header() {
+    let s = fake_node();
+    s.file("sys/class/net/eth0/type", "1\n");
+    s.file("sys/class/net/lo/type", "772\n");
+    s.file("sys/class/net/cilium_wg0/type", "65534\n");
+    let host = s.host();
+    assert_eq!(pick::link_header(&host, "eth0"), 14);
+    assert_eq!(pick::link_header(&host, "lo"), 14);
+    assert_eq!(pick::link_header(&host, "cilium_wg0"), 0);
+    assert_eq!(pick::link_header(&host, "gone0"), 14);
+}
+
+#[test]
+fn net_never_duplicates_or_delays_on_ingress_and_tells_the_program_its_side() {
+    let s = fake_node();
+    let host = s.host();
+    let net = weapons::named("net").unwrap();
+    let mut d = dice();
+    let mut ingress = 0;
+    for _ in 0..500 {
+        let plan = net.aim(&mut d, &host).unwrap();
+        let fields = plan.fields();
+        let field = |key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        if field("direction") == "ingress" {
+            ingress += 1;
+            assert!(
+                !["duplicate", "delay"].contains(&field("mode").as_str()),
+                "{fields:?}"
+            );
+        }
+    }
+    assert!(ingress > 100);
+    let plan = NetPlan {
+        interface: String::from("eth0"),
+        index: 2,
+        header: 14,
+        egress: false,
+        mode: Mode::Partition,
+        percent: 100,
+        target: Some("10.10.0.7".parse().unwrap()),
+        delay_ms: 0,
+        offset: 0,
+        seconds: 1,
+    };
+    let config = plan.config();
+    assert_eq!(config.ingress, 1);
+    assert_eq!(config.header, 14);
+    assert_eq!(config.target.to_ne_bytes(), [10, 10, 0, 7]);
+}
+
+#[test]
+fn attributes_on_a_link_only_change_its_owner() {
+    let s = Scratch::new("attr-links");
+    let outside = s.file("etc/kept", "x");
+    s.folder("var");
+    symlink(&outside, s.path.join("var/link")).unwrap();
+    let host = s.host();
+    let attributes = weapons::named("attributes").unwrap();
+    let mut d = dice();
+    for _ in 0..300 {
+        let plan = attributes.aim(&mut d, &host).unwrap();
+        let fields = plan.fields();
+        assert!(
+            fields.contains(&("syscall", String::from("lchown"))),
+            "{fields:?}"
+        );
+    }
 }
 
 #[test]

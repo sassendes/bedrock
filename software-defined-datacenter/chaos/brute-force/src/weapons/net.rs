@@ -30,6 +30,8 @@ pub struct NetConfig {
     pub target: u32,
     pub delay_ms: u32,
     pub offset: u32,
+    pub ingress: u32,
+    pub header: u32,
     pub pad: u32,
 }
 
@@ -40,6 +42,7 @@ pub struct Net;
 pub struct NetPlan {
     pub interface: String,
     pub index: u32,
+    pub header: u32,
     pub egress: bool,
     pub mode: Mode,
     pub percent: u32,
@@ -57,16 +60,19 @@ impl Weapon for Net {
     fn aim(&self, dice: &mut Dice, host: &Host) -> Option<Box<dyn Stomp>> {
         let interface = dice.pick(&pick::interfaces(host))?.clone();
         let index = pick::interface_index(host, &interface)?;
-        let mode = pick::one(
-            dice,
+        let egress = pick::chance(dice, 50);
+        let modes: &[Mode] = if egress {
             &[
                 Mode::Drop,
                 Mode::Corrupt,
                 Mode::Duplicate,
                 Mode::Delay,
                 Mode::Partition,
-            ],
-        );
+            ]
+        } else {
+            &[Mode::Drop, Mode::Corrupt, Mode::Partition]
+        };
+        let mode = pick::one(dice, modes);
         let neighbors = pick::neighbors(host);
         let target = if mode == Mode::Partition || pick::chance(dice, 50) {
             Some(dice.pick(&neighbors)?.0)
@@ -74,9 +80,10 @@ impl Weapon for Net {
             None
         };
         Some(Box::new(NetPlan {
+            header: pick::link_header(host, &interface),
             interface,
             index,
-            egress: pick::chance(dice, 50),
+            egress,
             mode,
             percent: dice.between(1, 100) as u32,
             target,
@@ -95,6 +102,8 @@ impl NetPlan {
             target: self.target.map_or(0, |ip| u32::from_ne_bytes(ip.octets())),
             delay_ms: self.delay_ms,
             offset: self.offset,
+            ingress: u32::from(!self.egress),
+            header: self.header,
             pad: 0,
         }
     }

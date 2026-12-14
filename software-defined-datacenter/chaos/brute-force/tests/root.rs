@@ -70,11 +70,12 @@ impl Drop for Link {
     }
 }
 
-fn net(link: &Link, mode: Mode, target: Option<Ipv4Addr>, seconds: u64) -> NetPlan {
+fn net(link: &Link, mode: Mode, target: Option<Ipv4Addr>, egress: bool, seconds: u64) -> NetPlan {
     NetPlan {
         interface: link.0.to_string(),
         index: link.index(),
-        egress: true,
+        header: pick::link_header(&Host::node(), link.0),
+        egress,
         mode,
         percent: 100,
         target,
@@ -91,14 +92,21 @@ fn ebpf_drop_and_partition_cut_traffic_then_go_away() {
     }
     let link = Link::up("bfnet0");
     assert!(pings());
-    for (mode, target) in [(Mode::Drop, None), (Mode::Partition, Some(PEER))] {
-        let plan = net(&link, mode, target, 4);
+    for (mode, target, egress) in [
+        (Mode::Drop, None, true),
+        (Mode::Partition, Some(PEER), true),
+        (Mode::Partition, Some(PEER), false),
+    ] {
+        let plan = net(&link, mode, target, egress, 4);
         let striking = thread::spawn(move || plan.strike(&Host::node()));
         thread::sleep(Duration::from_millis(1500));
         let during = pings();
         striking.join().unwrap().unwrap();
-        assert!(!during, "{mode:?} let a ping through");
-        assert!(pings(), "{mode:?} stayed after the stomp ended");
+        assert!(!during, "{mode:?} egress {egress} let a ping through");
+        assert!(
+            pings(),
+            "{mode:?} egress {egress} stayed after the stomp ended"
+        );
     }
 }
 

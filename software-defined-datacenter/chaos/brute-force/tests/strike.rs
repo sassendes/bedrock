@@ -570,3 +570,41 @@ fn mounts_get_hidden_unmounted_and_made_read_only() {
     .unwrap();
     assert!(covered.join("keep").exists());
 }
+
+#[test]
+fn file_damage_never_hangs_on_a_fifo_or_writes_through_a_link() {
+    let s = Scratch::new("fifo");
+    let host = s.host();
+    s.folder("run");
+    let fifo = s.path.join("run/pipe");
+    let c = sys::cpath(&fifo).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
+    for damage in [
+        Damage::Empty,
+        Damage::Cut(0),
+        Damage::Corrupt(vec![(0, 1)]),
+        Damage::Garbage(vec![1]),
+    ] {
+        let error = FilePlan {
+            path: fifo.clone(),
+            damage,
+        }
+        .strike(&host)
+        .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ENXIO), "{error}");
+    }
+    let outside = s.file("etc/kept", "keep me");
+    let link = s.path.join("var/link");
+    s.folder("var");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    for damage in [Damage::Empty, Damage::Garbage(vec![1])] {
+        let error = FilePlan {
+            path: link.clone(),
+            damage,
+        }
+        .strike(&host)
+        .unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ELOOP), "{error}");
+    }
+    assert_eq!(read(&outside), "keep me");
+}

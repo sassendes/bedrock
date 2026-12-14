@@ -1,7 +1,7 @@
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 
 use super::{Stomp, Weapon};
@@ -37,7 +37,9 @@ impl Weapon for Attributes {
 
     fn aim(&self, dice: &mut Dice, host: &Host) -> Option<Box<dyn Stomp>> {
         let path = pick::target(dice, host, Want::Any)?;
-        let change = match dice.between(0, 2) {
+        let link = fs::symlink_metadata(&path).ok()?.file_type().is_symlink();
+        let roll = if link { 1 } else { dice.between(0, 2) };
+        let change = match roll {
             0 => Change::Mode(pick::one(dice, MODES)),
             1 => {
                 let random = dice.between(1, 60000) as u32;
@@ -82,7 +84,10 @@ impl Stomp for AttributesPlan {
                 Ok(format!("{} is now owned by {uid}:{gid}", path.display()))
             }
             Change::Immutable => {
-                let file = File::open(path)?;
+                let file = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+                    .open(path)?;
                 let mut flags: libc::c_long = 0;
                 sys::check(unsafe { libc::ioctl(file.as_raw_fd(), FS_IOC_GETFLAGS, &mut flags) })?;
                 flags |= FS_IMMUTABLE_FL;

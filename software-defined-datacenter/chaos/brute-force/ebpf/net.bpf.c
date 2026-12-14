@@ -12,6 +12,12 @@ static long (*bpf_skb_store_bytes)(struct __sk_buff *skb, __u32 offset, const vo
 static long (*bpf_clone_redirect)(struct __sk_buff *skb, __u32 ifindex, __u64 flags) = (void *)13;
 static long (*bpf_skb_load_bytes)(const void *skb, __u32 offset, void *to, __u32 len) = (void *)26;
 
+#if __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+#define IPV4 0x0008
+#else
+#define IPV4 0x0800
+#endif
+
 enum mode {
     MODE_OFF = 0,
     MODE_DROP = 1,
@@ -27,6 +33,8 @@ struct config {
     __u32 target;
     __u32 delay_ms;
     __u32 offset;
+    __u32 ingress;
+    __u32 header;
     __u32 pad;
 };
 
@@ -37,25 +45,20 @@ struct {
     __type(value, struct config);
 } BF_CONFIG SEC(".maps");
 
-static __u32 ip_offset(struct __sk_buff *skb)
+static int hits_target(struct __sk_buff *skb, struct config *c)
 {
-    __u8 first = 0;
-    if (bpf_skb_load_bytes(skb, 0, &first, 1) == 0 && (first >> 4) == 4) {
-        return 0;
-    }
-    return 14;
-}
-
-static int hits_target(struct __sk_buff *skb, __u32 target)
-{
-    __u32 daddr = 0;
-    if (target == 0) {
+    __u32 addr = 0;
+    if (c->target == 0) {
         return 1;
     }
-    if (bpf_skb_load_bytes(skb, ip_offset(skb) + 16, &daddr, 4) != 0) {
+    if (skb->protocol != IPV4) {
         return 0;
     }
-    return daddr == target;
+    __u32 at = c->header + (c->ingress ? 12 : 16);
+    if (bpf_skb_load_bytes(skb, at, &addr, 4) != 0) {
+        return 0;
+    }
+    return addr == c->target;
 }
 
 SEC("classifier")
@@ -66,7 +69,7 @@ int bf_net(struct __sk_buff *skb)
     if (!c || c->mode == MODE_OFF) {
         return TC_ACT_OK;
     }
-    if (!hits_target(skb, c->target)) {
+    if (!hits_target(skb, c)) {
         return TC_ACT_OK;
     }
     if (c->mode == MODE_PARTITION) {
@@ -91,11 +94,11 @@ int bf_net(struct __sk_buff *skb)
         }
         return TC_ACT_OK;
     }
-    if (c->mode == MODE_DUPLICATE) {
+    if (c->mode == MODE_DUPLICATE && !c->ingress) {
         bpf_clone_redirect(skb, skb->ifindex, 0);
         return TC_ACT_OK;
     }
-    if (c->mode == MODE_DELAY) {
+    if (c->mode == MODE_DELAY && !c->ingress) {
         skb->tstamp = bpf_ktime_get_ns() + (__u64)c->delay_ms * 1000000;
         return TC_ACT_OK;
     }
