@@ -40,15 +40,19 @@ impl Dice {
         let mut bytes = [0u8; 32];
         let mut filled = 0;
         while filled < bytes.len() {
-            match rustix::rand::getrandom(&mut bytes[filled..], rustix::rand::GetRandomFlags::empty()) {
+            match rustix::rand::getrandom(
+                &mut bytes[filled..],
+                rustix::rand::GetRandomFlags::empty(),
+            ) {
                 Ok(got) => filled += got,
                 Err(rustix::io::Errno::INTR) => continue,
                 Err(errno) => return Err(errno.into()),
             }
         }
         let mut seed: Seed = [0; 4];
-        for (word, chunk) in seed.iter_mut().zip(bytes.chunks_exact(8)) {
-            *word = u64::from_le_bytes(chunk.try_into().expect("chunks_exact gives 8 bytes"));
+        let (chunks, _) = bytes.as_chunks::<8>();
+        for (word, chunk) in seed.iter_mut().zip(chunks) {
+            *word = u64::from_le_bytes(*chunk);
         }
         if seed == [0; 4] {
             seed[0] = 1;
@@ -171,7 +175,10 @@ impl Dice {
     pub fn split(&mut self) -> Dice {
         let start = self.state;
         self.jump();
-        Dice { seed: start, state: start }
+        Dice {
+            seed: start,
+            state: start,
+        }
     }
 
     fn jump(&mut self) {
@@ -296,15 +303,27 @@ mod tests {
                 _ => big += 1,
             }
         }
-        assert!(small > 960_000 && mid > 20_000 && big > 0, "{small} {mid} {big}");
+        assert!(
+            small > 960_000 && mid > 20_000 && big > 0,
+            "{small} {mid} {big}"
+        );
     }
 
     #[test]
     fn bad_seeds_are_refused() {
         assert_eq!(Dice::from_seed([0; 4]).unwrap_err(), SeedError::Zero);
         assert_eq!(Dice::from_hex("zz").unwrap_err(), SeedError::Length);
-        assert_eq!(Dice::from_hex(&"g".repeat(64)).unwrap_err(), SeedError::NotHex);
-        assert_eq!(Dice::from_hex(&"é".repeat(32)).unwrap_err(), SeedError::NotHex);
-        assert_eq!(Dice::from_hex(&"0".repeat(64)).unwrap_err(), SeedError::Zero);
+        assert_eq!(
+            Dice::from_hex(&"g".repeat(64)).unwrap_err(),
+            SeedError::NotHex
+        );
+        assert_eq!(
+            Dice::from_hex(&"é".repeat(32)).unwrap_err(),
+            SeedError::NotHex
+        );
+        assert_eq!(
+            Dice::from_hex(&"0".repeat(64)).unwrap_err(),
+            SeedError::Zero
+        );
     }
 }
