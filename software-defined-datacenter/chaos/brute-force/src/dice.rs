@@ -64,8 +64,11 @@ impl Dice {
     }
 
     pub fn from_hex(hex: &str) -> Result<Self, SeedError> {
-        if hex.len() != 64 || !hex.is_ascii() {
+        if hex.len() != 64 {
             return Err(SeedError::Length);
+        }
+        if !hex.is_ascii() {
+            return Err(SeedError::NotHex);
         }
         let mut seed: Seed = [0; 4];
         for (i, word) in seed.iter_mut().enumerate() {
@@ -301,6 +304,7 @@ mod tests {
         assert_eq!(Dice::from_seed([0; 4]).unwrap_err(), SeedError::Zero);
         assert_eq!(Dice::from_hex("zz").unwrap_err(), SeedError::Length);
         assert_eq!(Dice::from_hex(&"g".repeat(64)).unwrap_err(), SeedError::NotHex);
+        assert_eq!(Dice::from_hex(&"é".repeat(32)).unwrap_err(), SeedError::NotHex);
         assert_eq!(Dice::from_hex(&"0".repeat(64)).unwrap_err(), SeedError::Zero);
     }
 }
