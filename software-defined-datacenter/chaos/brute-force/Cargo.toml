@@ -1,0 +1,12 @@
+[package]
+name = "brute-force"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "brute_force"
+path = "src/lib.rs"
+
+[dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["std", "rand"] }
