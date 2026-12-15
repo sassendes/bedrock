@@ -38,21 +38,23 @@ impl Stomp for CpuPlan {
     }
 
     fn strike(&self, _host: &Host) -> io::Result<String> {
-        let mut burners = 0;
+        let mut burners = Vec::new();
         for core in 1..self.cores {
-            if let Forked::Child = sys::fork()? {
-                let _ = sys::pin_to(core as usize);
-                sys::spin(self.seconds);
-                sys::exit_now(0);
+            match sys::fork()? {
+                Forked::Child => {
+                    let _ = sys::pin_to(core as usize);
+                    sys::spin(self.seconds);
+                    sys::exit_now(0);
+                }
+                Forked::Parent(burner) => burners.push(burner),
             }
-            burners += 1;
         }
         let _ = sys::pin_to(0);
         sys::spin(self.seconds);
-        sys::wait_all();
+        sys::wait_for(&burners);
         Ok(format!(
             "burned {} cores for {}s",
-            burners + 1,
+            burners.len() + 1,
             self.seconds
         ))
     }

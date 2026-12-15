@@ -139,7 +139,7 @@ seq=2 event=hit detail="deleted /var/lib/rancher/rke2/server/db/etcd/member/wal/
 
 ## Replaying a run
 
-Every random choice comes from one seed. The seed is printed on the start line. Running brute-force again with `--seed` and that seed rolls the same dice in the same order. On a node in the same state the dice pick the same targets. On a node in a different state the targets can differ since weapons aim at what is really there.
+Every random choice comes from one seed. The seed is printed on the start line. Running brute-force again with `--seed` and that seed rolls the same dice in the same order. Weapons aim at what is really on the node at that moment. So the targets match only while the node looks the same at every aim. A stomp that is still landing can change what the next one sees.
 
 | Flag | Does |
 |---|---|

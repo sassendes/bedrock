@@ -91,7 +91,7 @@ fn the_same_seed_gives_the_same_aims() {
             Options {
                 waves: Some(2),
                 stomps: None,
-                only: Some(String::from("file")),
+                only: Some(String::from("attributes")),
                 gap: (0, 0),
             },
         );

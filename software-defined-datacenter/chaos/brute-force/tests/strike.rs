@@ -399,7 +399,6 @@ fn load_weapons_take_what_they_planned() {
             .unwrap()
             .starts_with("sent 100 udp packets")
     );
-    sys::wait_all();
 }
 
 #[test]

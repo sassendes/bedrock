@@ -87,6 +87,12 @@ pub fn spawn_holders(count: u64, seconds: u64) -> u64 {
     made
 }
 
+pub fn wait_for(pids: &[libc::pid_t]) {
+    for &pid in pids {
+        unsafe { libc::waitpid(pid, std::ptr::null_mut(), 0) };
+    }
+}
+
 pub fn wait_all() {
     loop {
         let pid = unsafe { libc::waitpid(-1, std::ptr::null_mut(), 0) };
