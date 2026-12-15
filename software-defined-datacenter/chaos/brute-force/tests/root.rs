@@ -6,6 +6,9 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use aya::programs::links::LinkOrder;
+use aya::programs::tc::{SchedClassifier, TcAttach, TcAttachType};
+use aya::{Ebpf, include_bytes_aligned};
 use brute_force::host::Host;
 use brute_force::pick;
 use brute_force::weapons::Stomp;
@@ -17,7 +20,7 @@ use brute_force::weapons::kernelfaults::{Fault, KernelFaultsPlan};
 use brute_force::weapons::linkdown::LinkDownPlan;
 use brute_force::weapons::modules::ModulesPlan;
 use brute_force::weapons::mtu::MtuPlan;
-use brute_force::weapons::net::{Mode, NetPlan};
+use brute_force::weapons::net::{self, Mode, NetPlan};
 use brute_force::weapons::routes::{Cut, RoutesPlan};
 use brute_force::weapons::swapoff::SwapOffPlan;
 use brute_force::weapons::sysctl::SysctlPlan;
@@ -108,6 +111,63 @@ fn ebpf_drop_and_partition_cut_traffic_then_go_away() {
             "{mode:?} egress {egress} stayed after the stomp ended"
         );
     }
+}
+
+fn tail(link: &Link, name: &str) -> Ebpf {
+    let mut ebpf = Ebpf::load(include_bytes_aligned!(concat!(
+        env!("OUT_DIR"),
+        "/tail.bpf.o"
+    )))
+    .unwrap();
+    let program: &mut SchedClassifier = ebpf.program_mut(name).unwrap().try_into().unwrap();
+    program.load().unwrap();
+    program
+        .attach(
+            link.index(),
+            TcAttach::Tcx {
+                attach_type: TcAttachType::Egress,
+                order: LinkOrder::last(),
+            },
+        )
+        .unwrap();
+    ebpf
+}
+
+fn pings_during(plan: NetPlan) -> bool {
+    let striking = thread::spawn(move || plan.strike(&Host::node()));
+    thread::sleep(Duration::from_millis(1500));
+    let during = pings();
+    striking.join().unwrap().unwrap();
+    during
+}
+
+#[test]
+fn ebpf_runs_before_a_cilium_like_program_and_hands_packets_on() {
+    if !enabled() || !net::tcx() {
+        return;
+    }
+    let link = Link::up("bftcx0");
+    {
+        let _cilium = tail(&link, "bf_tail_pass");
+        assert!(pings());
+        let plan = net(&link, Mode::Partition, Some(PEER), true, 4);
+        assert!(
+            !pings_during(plan),
+            "a program at the tail that passes everything hid the hulk"
+        );
+        assert!(pings());
+    }
+    {
+        let _cilium = tail(&link, "bf_tail_drop");
+        assert!(!pings());
+        let nobody = Ipv4Addr::new(10, 199, 0, 99);
+        let plan = net(&link, Mode::Partition, Some(nobody), true, 4);
+        assert!(
+            !pings_during(plan),
+            "the hulk ended the chain before the program at the tail"
+        );
+    }
+    assert!(pings());
 }
 
 #[test]

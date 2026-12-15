@@ -7,7 +7,7 @@ fn main() {
     let clang = env::var("CLANG").unwrap_or_else(|_| String::from("clang"));
     let arch = env::var("CARGO_CFG_TARGET_ARCH").expect("cargo sets CARGO_CFG_TARGET_ARCH");
     let multiarch = PathBuf::from(format!("/usr/include/{arch}-linux-gnu"));
-    for name in ["net", "kernelfaults"] {
+    for name in ["net", "kernelfaults", "tail"] {
         let source = format!("ebpf/{name}.bpf.c");
         println!("cargo::rerun-if-changed={source}");
         let object = out.join(format!("{name}.bpf.o"));

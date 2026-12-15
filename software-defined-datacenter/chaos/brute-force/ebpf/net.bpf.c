@@ -67,16 +67,16 @@ int bf_net(struct __sk_buff *skb)
     __u32 key = 0;
     struct config *c = bpf_map_lookup_elem(&BF_CONFIG, &key);
     if (!c || c->mode == MODE_OFF) {
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
     if (!hits_target(skb, c)) {
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
     if (c->mode == MODE_PARTITION) {
         return TC_ACT_SHOT;
     }
     if ((bpf_get_prandom_u32() % 100) >= c->percent) {
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
     if (c->mode == MODE_DROP) {
         return TC_ACT_SHOT;
@@ -85,24 +85,24 @@ int bf_net(struct __sk_buff *skb)
         __u32 len = skb->len;
         __u8 byte = 0;
         if (len == 0) {
-            return TC_ACT_OK;
+            return TC_ACT_UNSPEC;
         }
         __u32 at = c->offset % len;
         if (bpf_skb_load_bytes(skb, at, &byte, 1) == 0) {
             byte ^= 0xff;
             bpf_skb_store_bytes(skb, at, &byte, 1, 0);
         }
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
     if (c->mode == MODE_DUPLICATE && !c->ingress) {
         bpf_clone_redirect(skb, skb->ifindex, 0);
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
     if (c->mode == MODE_DELAY && !c->ingress) {
         skb->tstamp = bpf_ktime_get_ns() + (__u64)c->delay_ms * 1000000;
-        return TC_ACT_OK;
+        return TC_ACT_UNSPEC;
     }
-    return TC_ACT_OK;
+    return TC_ACT_UNSPEC;
 }
 
 char LICENSE[] SEC("license") = "GPL";

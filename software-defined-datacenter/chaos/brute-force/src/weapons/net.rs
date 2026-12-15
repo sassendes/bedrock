@@ -2,7 +2,9 @@ use std::io;
 use std::net::Ipv4Addr;
 
 use aya::maps::Array;
-use aya::programs::tc::{self, SchedClassifier, TcAttachType};
+use aya::programs::links::LinkOrder;
+use aya::programs::tc::{self, SchedClassifier, TcAttach, TcAttachType};
+use aya::util::KernelVersion;
 use aya::{Ebpf, Pod, include_bytes_aligned};
 
 use super::{Stomp, Weapon};
@@ -38,6 +40,21 @@ pub struct NetConfig {
 unsafe impl Pod for NetConfig {}
 
 pub struct Net;
+
+pub fn tcx() -> bool {
+    KernelVersion::current().is_ok_and(|v| v >= KernelVersion::new(6, 6, 0))
+}
+
+fn first(direction: TcAttachType) -> TcAttach {
+    if tcx() {
+        TcAttach::Tcx {
+            attach_type: direction,
+            order: LinkOrder::first(),
+        }
+    } else {
+        TcAttach::from(direction)
+    }
+}
 
 pub struct NetPlan {
     pub interface: String,
@@ -158,10 +175,10 @@ impl Stomp for NetPlan {
         } else {
             TcAttachType::Ingress
         };
-        if program.attach(self.index, direction).is_err() {
+        if program.attach(self.index, first(direction)).is_err() {
             let _ = tc::qdisc_add_clsact(self.index);
             program
-                .attach(self.index, direction)
+                .attach(self.index, first(direction))
                 .map_err(io::Error::other)?;
         }
         sys::hold(self.seconds);
