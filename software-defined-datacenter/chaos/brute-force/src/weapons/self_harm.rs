@@ -18,7 +18,7 @@ pub struct SelfHarm;
 
 pub struct SelfHarmPlan {
     pub harm: Harm,
-    pub hulk: u32,
+    pub pid: u32,
     pub forks: u64,
     pub seconds: u64,
 }
@@ -33,7 +33,7 @@ impl Weapon for SelfHarm {
         let forks = dice.between(100, 100_000);
         Some(Box::new(SelfHarmPlan {
             harm,
-            hulk: host.hulk,
+            pid: host.own_pid,
             forks,
             seconds: pick::seconds(dice),
         }))
@@ -44,7 +44,7 @@ impl Stomp for SelfHarmPlan {
     fn fields(&self) -> Fields {
         let mut fields = vec![
             ("harm", format!("{:?}", self.harm).to_lowercase()),
-            ("hulk", self.hulk.to_string()),
+            ("pid", self.pid.to_string()),
         ];
         if self.harm == Harm::ForkBomb {
             fields.push(("syscall", String::from("fork")));
@@ -57,15 +57,15 @@ impl Stomp for SelfHarmPlan {
     }
 
     fn strike(&self, _host: &Host) -> io::Result<String> {
-        let hulk = self.hulk as libc::pid_t;
+        let pid = self.pid as libc::pid_t;
         match self.harm {
             Harm::Kill => {
-                sys::check(unsafe { libc::kill(hulk, libc::SIGKILL) })?;
-                Ok(String::from("killed the hulk"))
+                sys::check(unsafe { libc::kill(pid, libc::SIGKILL) })?;
+                Ok(String::from("killed brute-force"))
             }
             Harm::Abort => {
-                sys::check(unsafe { libc::kill(hulk, libc::SIGABRT) })?;
-                Ok(String::from("aborted the hulk"))
+                sys::check(unsafe { libc::kill(pid, libc::SIGABRT) })?;
+                Ok(String::from("aborted brute-force"))
             }
             Harm::ForkBomb => {
                 let made = sys::spawn_holders(self.forks, self.seconds);

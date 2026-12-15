@@ -239,11 +239,11 @@ fn signal_stops_a_process() {
 }
 
 #[test]
-fn self_harm_kills_the_hulk_it_is_told_about() {
+fn self_harm_kills_the_pid_it_is_told_about() {
     let mut child = sleeper();
     SelfHarmPlan {
         harm: Harm::Kill,
-        hulk: child.id(),
+        pid: child.id(),
         forks: 0,
         seconds: 0,
     }
@@ -253,7 +253,7 @@ fn self_harm_kills_the_hulk_it_is_told_about() {
     assert!(!status.success());
     let bomb = SelfHarmPlan {
         harm: Harm::ForkBomb,
-        hulk: 0,
+        pid: 0,
         forks: 3,
         seconds: 0,
     }

@@ -49,16 +49,16 @@ pub fn pids(host: &Host) -> Vec<u32> {
     let mut pids: Vec<u32> = parents
         .keys()
         .copied()
-        .filter(|&pid| !from_hulk(&parents, pid, host.hulk))
+        .filter(|&pid| !from_brute_force(&parents, pid, host.own_pid))
         .collect();
     pids.sort_unstable();
     pids
 }
 
-fn from_hulk(parents: &HashMap<u32, u32>, pid: u32, hulk: u32) -> bool {
+fn from_brute_force(parents: &HashMap<u32, u32>, pid: u32, own_pid: u32) -> bool {
     let mut at = pid;
     for _ in 0..parents.len() + 1 {
-        if at == hulk {
+        if at == own_pid {
             return true;
         }
         match parents.get(&at) {

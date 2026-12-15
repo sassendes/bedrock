@@ -143,7 +143,7 @@ fn main() -> ExitCode {
     let start = render(&[
         ("event", String::from("start")),
         ("seed", dice.hex()),
-        ("pid", host.hulk.to_string()),
+        ("pid", host.own_pid.to_string()),
         ("node", hostname.trim().to_string()),
     ]);
     if (&out).write_all(start.as_bytes()).is_err() {

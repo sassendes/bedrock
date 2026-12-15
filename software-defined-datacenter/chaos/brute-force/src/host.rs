@@ -5,7 +5,7 @@ pub struct Host {
     pub root: PathBuf,
     pub proc: PathBuf,
     pub sys: PathBuf,
-    pub hulk: u32,
+    pub own_pid: u32,
 }
 
 impl Host {
@@ -18,7 +18,7 @@ impl Host {
             root: root.to_path_buf(),
             proc: root.join("proc"),
             sys: root.join("sys"),
-            hulk: std::process::id(),
+            own_pid: std::process::id(),
         }
     }
 

@@ -101,7 +101,7 @@ fn real_pids_never_include_pid_1_or_kernel_threads() {
 }
 
 #[test]
-fn pids_skip_the_hulk_and_everything_it_forked() {
+fn pids_skip_brute_force_and_everything_it_forked() {
     let s = fake_node();
     s.file(
         "proc/90/stat",
@@ -112,9 +112,9 @@ fn pids_skip_the_hulk_and_everything_it_forked() {
         "91 (brute-force) S 90 90 90 0 -1 4194560 0 0",
     );
     let mut host = s.host();
-    host.hulk = 42;
+    host.own_pid = 42;
     assert_eq!(pick::pids(&host), vec![77]);
-    host.hulk = 90;
+    host.own_pid = 90;
     assert_eq!(pick::pids(&host), vec![42, 77]);
 }
 

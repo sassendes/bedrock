@@ -9,6 +9,7 @@ cards:
       - { name: "Inside a tenant cluster", url: "/docs/concepts/tenant-cluster/" }
       - { name: "Security model", url: "/docs/concepts/security-model/" }
       - { name: "Failure model", url: "/docs/concepts/failure-model/" }
+      - { name: "brute-force", url: "/docs/concepts/brute-force/" }
     button: { name: "View concepts", url: "/docs/concepts/" }
   - title: "Try bedrock"
     text: "Follow the tutorial to go from a set of empty machines to a hardened, verified tenant cluster."

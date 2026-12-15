@@ -153,7 +153,7 @@ fn ebpf_runs_before_a_cilium_like_program_and_hands_packets_on() {
         let plan = net(&link, Mode::Partition, Some(PEER), true, 4);
         assert!(
             !pings_during(plan),
-            "a program at the tail that passes everything hid the hulk"
+            "a program at the tail that passes everything hid brute-force"
         );
         assert!(pings());
     }
@@ -164,7 +164,7 @@ fn ebpf_runs_before_a_cilium_like_program_and_hands_packets_on() {
         let plan = net(&link, Mode::Partition, Some(nobody), true, 4);
         assert!(
             !pings_during(plan),
-            "the hulk ended the chain before the program at the tail"
+            "brute-force ended the chain before the program at the tail"
         );
     }
     assert!(pings());
