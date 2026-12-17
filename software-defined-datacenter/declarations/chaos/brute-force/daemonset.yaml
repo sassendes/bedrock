@@ -32,7 +32,7 @@ spec:
         - operator: Exists
       containers:
         - name: brute-force
-          image: ghcr.io/sassendes/bedrock-brute-force:0.1
+          image: ghcr.io/sassendes/bedrock-brute-force:0.1@sha256:8d1a96845b0de99c0670e0662e3853bdabd67d3178edb84aa5adba5eae527acd
           securityContext:
             privileged: true
           resources:
