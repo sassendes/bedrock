@@ -10,4 +10,6 @@ Every stomp is aimed first and logged and only then struck in its own child proc
 
 Tests run at three levels. cargo test checks the aim on fake nodes and the strikes on temp files. The root job in CI runs real stomps on a throwaway runner. The vm job crashes and reboots a throwaway VM.
 
+The bootstrap deploys it on every node when chaos_enabled is true. Its manifests are in software-defined-datacenter/declarations/chaos/brute-force. The image is built when a brute-force/v tag is pushed and the tag must match VERSION in the Makefile.
+
 The full docs are at https://bedrockctl.com/docs/concepts/brute-force/

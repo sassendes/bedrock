@@ -151,6 +151,10 @@ Every random choice comes from one seed. The seed is printed on the start line. 
 | `--root PATH` | Treats PATH as the node's root folder |
 | `--stay` | Stays in its own namespaces instead of joining the host's |
 
+## Running it
+
+brute-force only runs on a staging cluster. The bootstrap deploys it when `chaos_enabled` is true and the default is false. It runs as a privileged DaemonSet in the `chaos` namespace with one copy on every node including the control plane. It shares the host's process list and network and talks to nobody over the network. Its lines go to stdout like any other pod's log.
+
 ## How brute-force itself is tested
 
 A tool that breaks things needs to be right about what it breaks. A wrong weight or a weapon that misses quietly would make a broken platform look healthy. brute-force is tested at three levels.

@@ -12,6 +12,8 @@
     failover_dir: "{{ lookup('env', 'HOME') }}/.bedrock/failover"
     failover_deploy: "{{ repo_root }}/failover/failover-basic"
     failover_sql: "{{ playbook_dir }}/../../../../failover/failover-basic/observe/heartbeat.sql"
+    chaos_enabled: false
+    chaos_deploy: "{{ repo_root }}/chaos"
   tasks:
     - ansible.builtin.import_tasks: platform.yml
     - ansible.builtin.import_tasks: kyverno.yml
@@ -26,4 +28,5 @@
     - ansible.builtin.import_tasks: service-accounts.yml
     - ansible.builtin.import_tasks: dashboards.yml
     - ansible.builtin.import_tasks: failover.yml
+    - ansible.builtin.import_tasks: chaos.yml
     - ansible.builtin.import_tasks: netpols.yml

@@ -42,6 +42,7 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | `kafka_enabled` | `false` | Deploy Strimzi and Kafka |
 | `kubeconfig` | `~/.bedrock/kubeconfig` | Where the admin kubeconfig is written on the controller |
 | `failover_enabled` | `true` | Deploy the failover controller |
+| `chaos_enabled` | `false` | Deploy brute-force on every node. Only for a staging cluster |
 | `failover_dir` | `~/.bedrock/failover` | Where the proof keys are kept on the controller |
 
 ## Stages

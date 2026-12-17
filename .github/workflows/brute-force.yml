@@ -3,6 +3,8 @@ name: brute-force
 on:
   push:
     branches: [main]
+    tags:
+      - brute-force/v*
     paths:
       - software-defined-datacenter/chaos/brute-force/**
       - .github/workflows/brute-force.yml
@@ -86,3 +88,36 @@ jobs:
           cat reboot.log
           grep -q "reboot: Restarting system" reboot.log
           ! grep -q "still up" reboot.log
+
+  image:
+    needs: [test, root]
+    if: startsWith(github.ref, 'refs/tags/brute-force/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: build and push the version named by the tag
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -eu
+          dir=software-defined-datacenter/chaos/brute-force
+          image="ghcr.io/sassendes/bedrock-brute-force:${TAG#brute-force/v}"
+          if [ "$(make -s -C "$dir" print-image)" != "$image" ]; then
+            echo "the tag $TAG and VERSION in $dir/Makefile disagree: set VERSION to ${TAG#brute-force/v}"
+            exit 1
+          fi
+          echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          if docker manifest inspect "$image" >/dev/null 2>&1; then
+            echo "$image is already published. A tag is never rebuilt: bump VERSION in the Makefile and tag again."
+            exit 0
+          fi
+          docker build -t "$image" "$dir"
+          docker push "$image"

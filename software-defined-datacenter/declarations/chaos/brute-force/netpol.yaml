@@ -1,0 +1,16 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: brute-force
+  namespace: chaos
+spec:
+  description: brute-force talks to nobody and nobody talks to it. It runs on the host network so this policy only holds if that ever changes
+  endpointSelector:
+    matchLabels:
+      app: brute-force
+  ingressDeny:
+  - fromEntities:
+    - all
+  egressDeny:
+  - toEntities:
+    - all

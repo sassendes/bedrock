@@ -1,0 +1,25 @@
+- name: Chaos namespace
+  when: chaos_enabled | bool
+  ansible.builtin.command: kubectl apply -f {{ chaos_deploy }}/namespace.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: chaos_ns
+  until: chaos_ns.rc == 0
+  retries: 5
+  delay: 2
+
+- name: Apply brute-force
+  when: chaos_enabled | bool
+  ansible.builtin.command: >
+    kubectl apply
+    -f {{ chaos_deploy }}/brute-force/netpol.yaml
+    -f {{ chaos_deploy }}/brute-force/daemonset.yaml
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Wait for brute-force on every node
+  when: chaos_enabled | bool
+  ansible.builtin.command: kubectl rollout status -n chaos daemonset/brute-force --timeout=300s
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  changed_when: false
