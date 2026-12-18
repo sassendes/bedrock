@@ -175,6 +175,53 @@
           install usb-storage /bin/false
           blacklist usb-storage
 
+    - name: Nothing runs from shared memory
+      ansible.builtin.lineinfile:
+        path: /etc/fstab
+        regexp: '^\S+\s+/dev/shm\s'
+        line: "tmpfs /dev/shm tmpfs defaults,nodev,nosuid,noexec 0 0"
+      notify: Remount shared memory
+
+    - name: Only root may use cron and at
+      ansible.builtin.copy:
+        dest: "{{ item }}"
+        content: "root\n"
+        owner: root
+        group: root
+        mode: "0600"
+      loop:
+        - /etc/cron.allow
+        - /etc/at.allow
+
+    - name: No deny lists next to the allow lists
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/cron.deny
+        - /etc/at.deny
+
+    - name: Crontab readable by root only
+      ansible.builtin.file:
+        path: /etc/crontab
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Cron directories open to root only
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - /etc/cron.hourly
+        - /etc/cron.daily
+        - /etc/cron.weekly
+        - /etc/cron.monthly
+        - /etc/cron.d
+
     - name: Automatic security updates
       ansible.builtin.apt:
         name: unattended-upgrades
@@ -212,3 +259,7 @@
       ansible.builtin.systemd:
         name: ssh
         state: restarted
+
+    - name: Remount shared memory
+      ansible.builtin.command: mount -o remount,nodev,nosuid,noexec /dev/shm
+      changed_when: true
