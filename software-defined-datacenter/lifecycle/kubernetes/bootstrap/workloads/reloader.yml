@@ -2,7 +2,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/platform/reloader.yaml"
+    src: "{{ declarations }}/platform/reloader.yaml"
 
 - name: Wait for Reloader Available
   kubernetes.core.k8s_info:

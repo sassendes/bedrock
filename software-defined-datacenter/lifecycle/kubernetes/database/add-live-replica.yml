@@ -5,8 +5,8 @@
   gather_facts: false
   vars:
     kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
-    repo_root: "{{ playbook_dir }}/../.."
-    tpl: "{{ repo_root }}/database/replica"
+    declarations: "{{ playbook_dir }}/../../../declarations"
+    tpl: "{{ declarations }}/database/replica"
     instances: 3
     storage: 10Gi
   environment:

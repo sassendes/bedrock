@@ -1,4 +1,4 @@
-software-defined-datacenter/declarations/lifecycle/config/hosts.ini
+software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini
 .terraform/
 *.tfstate
 *.tfstate.backup

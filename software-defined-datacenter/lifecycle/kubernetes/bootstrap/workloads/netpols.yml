@@ -1,5 +1,5 @@
 - name: Apply network policies
-  ansible.builtin.command: kubectl apply -f {{ repo_root }}/netpols/
+  ansible.builtin.command: kubectl apply -f {{ declarations }}/netpols/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 

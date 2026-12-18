@@ -6,7 +6,7 @@
     rke2_version: v1.36.4+rke2r1
     rke2_sha256: 7bcbd3167d6947e1d79cdf722acdc740b28021fefb50dd5b974a1980776d4079
   tasks:
-    - name: Install open-iscsi + nfs-common
+    - name: Install node packages
       ansible.builtin.apt:
         name:
           - open-iscsi
@@ -93,7 +93,6 @@
         src: "{{ playbook_dir }}/../../config/audit-policy.yaml"
         dest: /etc/rancher/rke2/bedrock-audit.yaml
         mode: "0600"
-
 
     - name: Create RKE2 server manifests directory
       ansible.builtin.file:

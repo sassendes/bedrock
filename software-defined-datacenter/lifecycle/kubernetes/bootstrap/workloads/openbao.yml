@@ -92,7 +92,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/openbao/openbao.yaml"
+    src: "{{ declarations }}/openbao/openbao.yaml"
 
 - name: Wait for the three OpenBao pods to run
   kubernetes.core.k8s_info:
@@ -184,7 +184,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/secrets-store/{{ item }}"
+    src: "{{ declarations }}/secrets-store/{{ item }}"
   loop:
     - csi-driver.yaml
     - openbao-csi-provider.yaml

@@ -33,7 +33,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/platform/namespace.yaml"
+    src: "{{ declarations }}/platform/namespace.yaml"
   register: platform_ns
   until: platform_ns is succeeded
   retries: 5
@@ -44,4 +44,4 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/platform/priorityclasses.yaml"
+    src: "{{ declarations }}/platform/priorityclasses.yaml"

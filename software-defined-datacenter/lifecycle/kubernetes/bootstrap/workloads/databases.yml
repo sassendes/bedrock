@@ -15,7 +15,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/database/cluster-1.yaml"
+    src: "{{ declarations }}/database/cluster-1.yaml"
 
 - name: Wait for cluster-1 primary healthy
   kubernetes.core.k8s_info:
@@ -150,7 +150,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/database/backups/cluster-1-initial-backup.yaml"
+    src: "{{ declarations }}/database/backups/cluster-1-initial-backup.yaml"
 
 - name: Wait for the first cluster-1 base backup completed
   kubernetes.core.k8s_info:
@@ -184,7 +184,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/database/cluster-2.yaml"
+    src: "{{ declarations }}/database/cluster-2.yaml"
 
 - name: Wait for cluster-2's read only backup key in cluster-3, so it can follow cluster-2 after a failover
   kubernetes.core.k8s_info:
@@ -201,7 +201,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/database/cluster-3.yaml"
+    src: "{{ declarations }}/database/cluster-3.yaml"
 
 - name: The poolers' login, made here since they bring their own OpenBao certificate (CNPG makes it only for certificates it signs)
   ansible.builtin.shell: |
@@ -239,7 +239,7 @@
     state: present
     src: "{{ item }}"
   loop:
-    - "{{ repo_root }}/database/pooler.yaml"
-    - "{{ repo_root }}/database/postgres-rw.yaml"
-    - "{{ repo_root }}/database/backups/cluster-1-scheduled-backup.yaml"
-    - "{{ repo_root }}/database/backups/replicas-scheduled-backups.yaml"
+    - "{{ declarations }}/database/pooler.yaml"
+    - "{{ declarations }}/database/postgres-rw.yaml"
+    - "{{ declarations }}/database/backups/cluster-1-scheduled-backup.yaml"
+    - "{{ declarations }}/database/backups/replicas-scheduled-backups.yaml"

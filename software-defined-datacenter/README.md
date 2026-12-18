@@ -4,7 +4,8 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 
 | Part | What it holds |
 |---|---|
-| [`declarations/`](declarations/) | Everything the bootstrap applies. The Ansible playbooks and every Kubernetes manifest. |
+| [`lifecycle/`](lifecycle/) | The Ansible playbooks that stand the datacenter up and keep it running. |
+| [`declarations/`](declarations/) | Every Kubernetes manifest the bootstrap applies. |
 | [`failover/`](failover/) | The Go controller that moves the primary database inside a site. |
 | [`edge/`](edge/) | The way in and out of the datacenter. |
 | [`dr/`](dr/) | The sites that take over when this one is gone. |
@@ -12,8 +13,8 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 ## Deploy
 
 ```bash
-cp declarations/lifecycle/config/hosts.example.ini declarations/lifecycle/config/hosts.ini
-ansible-playbook -i declarations/lifecycle/config/hosts.ini declarations/lifecycle/bootstrap/bedrock-bootstrap.yml
+cp lifecycle/kubernetes/config/hosts.example.ini lifecycle/kubernetes/config/hosts.ini
+ansible-playbook -i lifecycle/kubernetes/config/hosts.ini lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml
 ```
 
 `make deploy` at the repository root runs the same playbook.

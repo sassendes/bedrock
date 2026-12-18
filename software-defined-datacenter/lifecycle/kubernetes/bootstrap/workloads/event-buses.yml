@@ -1,6 +1,6 @@
 - name: Apply NATS JetStream
   when: nats_enabled | bool
-  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/nats.yaml
+  ansible.builtin.command: kubectl apply -f {{ declarations }}/event-buses/nats.yaml
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
@@ -20,7 +20,7 @@
 
 - name: Apply Valkey
   when: valkey_enabled | bool
-  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/valkey.yaml
+  ansible.builtin.command: kubectl apply -f {{ declarations }}/event-buses/valkey.yaml
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
@@ -106,7 +106,7 @@
 
 - name: Apply Kafka
   when: kafka_enabled | bool
-  ansible.builtin.command: kubectl apply -f {{ repo_root }}/event-buses/kafka.yaml
+  ansible.builtin.command: kubectl apply -f {{ declarations }}/event-buses/kafka.yaml
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 

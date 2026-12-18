@@ -4,16 +4,16 @@
   gather_facts: false
   vars:
     kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
-    repo_root: "{{ playbook_dir }}/../../.."
+    declarations: "{{ playbook_dir }}/../../../../declarations"
     nats_enabled: false
     valkey_enabled: false
     kafka_enabled: false
     failover_enabled: true
     failover_dir: "{{ lookup('env', 'HOME') }}/.bedrock/failover"
-    failover_deploy: "{{ repo_root }}/failover/failover-basic"
+    failover_deploy: "{{ declarations }}/failover/failover-basic"
     failover_sql: "{{ playbook_dir }}/../../../../failover/failover-basic/observe/heartbeat.sql"
     chaos_enabled: false
-    chaos_deploy: "{{ repo_root }}/chaos"
+    chaos_deploy: "{{ declarations }}/chaos"
   tasks:
     - ansible.builtin.import_tasks: platform.yml
     - ansible.builtin.import_tasks: kyverno.yml

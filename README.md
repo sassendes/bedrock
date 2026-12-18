@@ -103,8 +103,8 @@ It lives in [`software-defined-datacenter/failover/`](software-defined-datacente
 
 ```text
 software-defined-datacenter/            the datacenter bedrock deploys
-  declarations/                         everything the bootstrap applies
-    lifecycle/                          the ansible that stands the datacenter up and keeps it running
+  lifecycle/                            the ansible that stands the datacenter up and keeps it running
+    kubernetes/                         the cluster side
       bootstrap/                        the bootstrap in three steps (node prep, server prep, workloads) and the teardown
         preparation/                    node prep and server prep, the machines and the RKE2 cluster
         workloads/                      one file per component, run in the order main.yml lists them
@@ -112,6 +112,7 @@ software-defined-datacenter/            the datacenter bedrock deploys
       database/                         adding a live replica
       config/                           RKE2 and Cilium config, the audit policy, the inventory example
       dependencies/                     controller setup
+  declarations/                         every Kubernetes manifest the bootstrap applies
     platform/                           reloader, namespaces, priority classes
     netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny
     kyverno/                            admission policies
@@ -150,13 +151,13 @@ Makefile                                deploy, teardown, add-replica, rotate-pr
 **1. Install Ansible dependencies.**
 
 ```sh
-sudo ./software-defined-datacenter/declarations/lifecycle/dependencies/ansible_deps.sh
+sudo ./software-defined-datacenter/lifecycle/kubernetes/dependencies/ansible_deps.sh
 ```
 
 **2. Configure your hosts.**
 
 ```sh
-cp software-defined-datacenter/declarations/lifecycle/config/hosts.example.ini software-defined-datacenter/declarations/lifecycle/config/hosts.ini
+cp software-defined-datacenter/lifecycle/kubernetes/config/hosts.example.ini software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini
 ```
 
 Fill in `hosts.ini` with your machine details. The file is ignored by Git.

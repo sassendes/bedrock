@@ -28,7 +28,7 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    template: "{{ repo_root }}/database/pki.yaml.j2"
+    template: "{{ declarations }}/database/pki.yaml.j2"
 
 - name: Wait for {{ db }}'s certificates
   kubernetes.core.k8s_info:

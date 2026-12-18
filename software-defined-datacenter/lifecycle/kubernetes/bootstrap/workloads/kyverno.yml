@@ -69,7 +69,7 @@
 
 - name: Apply Kyverno policies
   tags: [kyverno]
-  ansible.builtin.command: kubectl apply -f {{ repo_root }}/kyverno/admission/
+  ansible.builtin.command: kubectl apply -f {{ declarations }}/kyverno/admission/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
   register: kyverno_apply

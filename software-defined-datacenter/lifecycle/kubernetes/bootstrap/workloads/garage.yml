@@ -2,13 +2,13 @@
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/storage/garage/garage.yaml"
+    src: "{{ declarations }}/storage/garage/garage.yaml"
 
 - name: Apply garage init job
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
-    src: "{{ repo_root }}/storage/garage/buckets.yaml"
+    src: "{{ declarations }}/storage/garage/buckets.yaml"
 
 - name: Wait for garage init job complete
   kubernetes.core.k8s_info:
