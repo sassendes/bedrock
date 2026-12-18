@@ -39,6 +39,7 @@
           		ip saddr { {{ lan_networks | join(', ') }} } udp dport 51820 accept
           		iifname "wg0" ip saddr {{ tunnel_network }} udp dport 123 accept
           		ip saddr { {{ groups['edge'] | difference([inventory_hostname]) | map('extract', hostvars, 'lan_ip') | join(', ') }} } udp dport 123 accept
+          		ip saddr { {{ groups['edge'] | difference([inventory_hostname]) | map('extract', hostvars, 'lan_ip') | join(', ') }} } tcp dport 10000 accept
           	}
 
           	chain forward {
