@@ -7,7 +7,6 @@ The datacenter bedrock deploys. Network, compute, storage, databases, secrets, p
 | [`lifecycle/`](lifecycle/) | The Ansible playbooks that stand the datacenter up and keep it running. |
 | [`declarations/`](declarations/) | Every Kubernetes manifest the bootstrap applies. |
 | [`failover/`](failover/) | The Go controller that moves the primary database inside a site. |
-| [`edge/`](edge/) | The way in and out of the datacenter. |
 | [`dr/`](dr/) | The sites that take over when this one is gone. |
 
 ## Deploy

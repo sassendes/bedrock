@@ -112,6 +112,7 @@ software-defined-datacenter/            the datacenter bedrock deploys
       database/                         adding a live replica
       config/                           RKE2 and Cilium config, the audit policy, the inventory example
       dependencies/                     controller setup
+    edge/                               the edge boxes: hardening first, the rest of the edge next
   declarations/                         every Kubernetes manifest the bootstrap applies
     platform/                           reloader, namespaces, priority classes
     netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny
@@ -126,7 +127,6 @@ software-defined-datacenter/            the datacenter bedrock deploys
     secrets/                            the Longhorn encryption settings, the key itself is made by the bootstrap
   failover/
     failover-basic/                     the in-site failover controller: Go code, Dockerfile, TLA+ models
-  edge/                                 the firewall pair, WireGuard and ingress
   dr/                                   the DR sites
 .github/workflows/                      builds the failover image and the docs site
 docs/                                   the documentation site
