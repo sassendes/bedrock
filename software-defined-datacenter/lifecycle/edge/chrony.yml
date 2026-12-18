@@ -1,0 +1,76 @@
+---
+- name: Time for the edge boxes and the nodes
+  hosts: edge
+  become: true
+  tasks:
+    - name: Refuse to run without the tunnel range and the peers
+      ansible.builtin.assert:
+        that:
+          - tunnel_network is match('^(\d{1,3}\.){3}\d{1,3}/\d{1,2}$')
+          - groups['edge'] | map('extract', hostvars, 'lan_ip') | select('defined') | list | length == groups['edge'] | length
+        fail_msg: "set tunnel_network and a lan_ip for every edge box in the inventory"
+
+    - name: Install chrony, which replaces timesyncd
+      ansible.builtin.apt:
+        name: chrony
+        state: present
+        update_cache: true
+
+    - name: Check whether the clock was already set once
+      ansible.builtin.stat:
+        path: /var/lib/chrony/bedrock-set
+      register: clock_set
+
+    - name: Stop chrony for the one time clock set
+      ansible.builtin.systemd:
+        name: chrony
+        state: stopped
+      when: not clock_set.stat.exists
+
+    - name: Set the clock once from the internet at bootstrap
+      ansible.builtin.command: chronyd -q -t 60 'pool ntp.ubuntu.com iburst'
+      when: not clock_set.stat.exists
+      changed_when: true
+
+    - name: Remember the clock was set
+      ansible.builtin.file:
+        path: /var/lib/chrony/bedrock-set
+        state: touch
+        owner: root
+        group: root
+        mode: "0644"
+      when: not clock_set.stat.exists
+
+    - name: Keep time with the other edge boxes and serve it to the tunnel
+      ansible.builtin.copy:
+        dest: /etc/chrony/chrony.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          {% for peer in groups['edge'] | difference([inventory_hostname]) | map('extract', hostvars, 'lan_ip') %}
+          peer {{ peer }} iburst
+          allow {{ peer }}
+          {% endfor %}
+          allow {{ tunnel_network }}
+          local stratum 10 orphan
+          keyfile /etc/chrony/chrony.keys
+          driftfile /var/lib/chrony/chrony.drift
+          logdir /var/log/chrony
+          maxupdateskew 100.0
+          rtcsync
+          makestep 1 3
+          leapsectz right/UTC
+      notify: Restart chrony
+
+    - name: Chrony on at boot
+      ansible.builtin.systemd:
+        name: chrony
+        enabled: true
+        state: started
+
+  handlers:
+    - name: Restart chrony
+      ansible.builtin.systemd:
+        name: chrony
+        state: restarted
