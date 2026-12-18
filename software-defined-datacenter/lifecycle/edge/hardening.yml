@@ -1,0 +1,214 @@
+---
+- name: Harden the edge boxes
+  hosts: edge
+  become: true
+  tasks:
+    - name: Refuse to run without the admin IP and the bedrock key
+      ansible.builtin.assert:
+        that:
+          - admin_ip is defined
+          - admin_ip is match('^(\d{1,3}\.){3}\d{1,3}$')
+          - bedrock_public_key is defined
+          - reboot_time is match('^\d{2}:\d{2}$')
+        fail_msg: "set admin_ip, bedrock_public_key and reboot_time in the inventory"
+
+    - name: Create the bedrock user
+      ansible.builtin.user:
+        name: bedrock
+        shell: /bin/bash
+        password: "*"
+        update_password: always
+
+    - name: SSH directory for bedrock
+      ansible.builtin.file:
+        path: /home/bedrock/.ssh
+        state: directory
+        owner: bedrock
+        group: bedrock
+        mode: "0700"
+
+    - name: Only the bedrock key may log in
+      ansible.builtin.copy:
+        dest: /home/bedrock/.ssh/authorized_keys
+        content: "{{ lookup('ansible.builtin.file', bedrock_public_key) }}\n"
+        owner: bedrock
+        group: bedrock
+        mode: "0600"
+
+    - name: Sudo without a password for bedrock
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/bedrock
+        content: "bedrock ALL=(ALL) NOPASSWD:ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+    - name: SSH login banner
+      ansible.builtin.copy:
+        dest: /etc/issue.net
+        content: "Authorized access only.\n"
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Privilege separation directory for the config check
+      ansible.builtin.file:
+        path: /run/sshd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: SSH settings, first in the include order so they win
+      ansible.builtin.copy:
+        dest: /etc/ssh/sshd_config.d/00-bedrock.conf
+        owner: root
+        group: root
+        mode: "0600"
+        validate: sshd -t -f %s
+        content: |
+          AllowUsers bedrock@{{ admin_ip }}
+          PermitRootLogin no
+          PasswordAuthentication no
+          KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
+          PermitEmptyPasswords no
+          HostbasedAuthentication no
+          IgnoreRhosts yes
+          GSSAPIAuthentication no
+          DisableForwarding yes
+          X11Forwarding no
+          AllowTcpForwarding no
+          AllowAgentForwarding no
+          PermitUserEnvironment no
+          UsePAM yes
+          MaxAuthTries 4
+          MaxStartups 10:30:60
+          MaxSessions 10
+          LoginGraceTime 60
+          ClientAliveInterval 15
+          ClientAliveCountMax 3
+          LogLevel VERBOSE
+          Banner /etc/issue.net
+          Ciphers aes256-gcm@openssh.com,aes128-gcm@openssh.com,chacha20-poly1305@openssh.com,aes256-ctr,aes128-ctr
+          MACs hmac-sha2-512-etm@openssh.com,hmac-sha2-256-etm@openssh.com
+          KexAlgorithms sntrup761x25519-sha512@openssh.com,curve25519-sha256,curve25519-sha256@libssh.org
+      notify: Restart ssh
+
+    - name: Main SSH config readable by root only
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config
+        owner: root
+        group: root
+        mode: "0600"
+
+    - name: Check the full SSH config before it is used
+      ansible.builtin.command: sshd -t
+      changed_when: false
+
+    - name: Network and kernel parameters
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/60-bedrock-edge.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          net.ipv4.ip_forward = 0
+          net.ipv4.conf.all.send_redirects = 0
+          net.ipv4.conf.default.send_redirects = 0
+          net.ipv4.conf.all.accept_redirects = 0
+          net.ipv4.conf.default.accept_redirects = 0
+          net.ipv4.conf.all.secure_redirects = 0
+          net.ipv4.conf.default.secure_redirects = 0
+          net.ipv4.conf.all.accept_source_route = 0
+          net.ipv4.conf.default.accept_source_route = 0
+          net.ipv4.conf.*.rp_filter = 1
+          net.ipv4.conf.all.rp_filter = 1
+          net.ipv4.conf.default.rp_filter = 1
+          net.ipv4.conf.all.log_martians = 1
+          net.ipv4.conf.default.log_martians = 1
+          net.ipv4.icmp_echo_ignore_broadcasts = 1
+          net.ipv4.icmp_ignore_bogus_error_responses = 1
+          net.ipv4.tcp_syncookies = 1
+          net.ipv6.conf.all.disable_ipv6 = 1
+          net.ipv6.conf.default.disable_ipv6 = 1
+          net.ipv6.conf.lo.disable_ipv6 = 1
+          kernel.randomize_va_space = 2
+          kernel.yama.ptrace_scope = 1
+          fs.suid_dumpable = 0
+      notify: Apply kernel parameters
+
+    - name: No core dumps
+      ansible.builtin.copy:
+        dest: /etc/security/limits.d/60-bedrock-edge.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: "* hard core 0\n"
+
+    - name: Keep unused protocols and filesystems out of the kernel
+      ansible.builtin.copy:
+        dest: /etc/modprobe.d/60-bedrock-edge.conf
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          install dccp /bin/false
+          blacklist dccp
+          install sctp /bin/false
+          blacklist sctp
+          install rds /bin/false
+          blacklist rds
+          install tipc /bin/false
+          blacklist tipc
+          install cramfs /bin/false
+          blacklist cramfs
+          install freevxfs /bin/false
+          blacklist freevxfs
+          install hfs /bin/false
+          blacklist hfs
+          install hfsplus /bin/false
+          blacklist hfsplus
+          install jffs2 /bin/false
+          blacklist jffs2
+          install usb-storage /bin/false
+          blacklist usb-storage
+
+    - name: Automatic security updates
+      ansible.builtin.apt:
+        name: unattended-upgrades
+        state: present
+        update_cache: true
+
+    - name: Run updates every day
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+
+    - name: Reboot on its own at this box's time when an update needs it
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/52bedrock-reboot
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Unattended-Upgrade::Automatic-Reboot "true";
+          Unattended-Upgrade::Automatic-Reboot-WithUsers "true";
+          Unattended-Upgrade::Automatic-Reboot-Time "{{ reboot_time }}";
+
+  handlers:
+    - name: Apply kernel parameters
+      ansible.builtin.systemd:
+        name: systemd-sysctl
+        state: restarted
+
+    - name: Restart ssh
+      ansible.builtin.systemd:
+        name: ssh
+        state: restarted
