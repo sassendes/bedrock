@@ -5,6 +5,7 @@
   vars:
     crowdsec_version: 1.8.3
     bouncer_version: 0.0.38
+    peer_secrets: "{{ lookup('ansible.builtin.env', 'HOME') }}/.bedrock/edge-peers"
   tasks:
     - name: Local API on
       ansible.builtin.debconf:
@@ -75,6 +76,7 @@
         content: |
           api:
             server:
+              listen_uri: 0.0.0.0:8080
               online_client:
                 sharing: false
                 pull:
@@ -213,6 +215,144 @@
           [Install]
           WantedBy=timers.target
 
+    - name: Refuse to share bans without a lan_ip for every edge box
+      ansible.builtin.assert:
+        that:
+          - groups['edge'] | map('extract', hostvars, 'lan_ip') | select('defined') | list | length == groups['edge'] | length
+        fail_msg: "set a lan_ip for every edge box in the inventory"
+
+    - name: Let each other edge box add bans here
+      ansible.builtin.command: >-
+        cscli machines add {{ item }}-peer --force
+        --password {{ lookup('ansible.builtin.password', peer_secrets ~ '/' ~ item ~ '-on-' ~ inventory_hostname ~ ' length=40 chars=ascii_letters,digits') }}
+        --file /var/lib/crowdsec/{{ item }}-peer.yaml
+      loop: "{{ groups['edge'] | difference([inventory_hostname]) }}"
+      changed_when: false
+      no_log: true
+
+    - name: Folders for the peers
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - /etc/crowdsec/peers
+        - /etc/crowdsec/peers/creds
+
+    - name: Login for each other edge box
+      ansible.builtin.copy:
+        dest: "/etc/crowdsec/peers/creds/{{ item }}.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          url: http://{{ hostvars[item].lan_ip }}:8080/
+          login: {{ inventory_hostname }}-peer
+          password: {{ lookup('ansible.builtin.password', peer_secrets ~ '/' ~ inventory_hostname ~ '-on-' ~ item ~ ' length=40 chars=ascii_letters,digits') }}
+      loop: "{{ groups['edge'] | difference([inventory_hostname]) }}"
+      no_log: true
+
+    - name: cscli config that points at each other edge box
+      ansible.builtin.copy:
+        dest: "/etc/crowdsec/peers/{{ item }}.yaml"
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          common:
+            log_media: stdout
+          config_paths:
+            config_dir: /etc/crowdsec/
+            data_dir: /var/lib/crowdsec/data/
+          api:
+            client:
+              credentials_path: /etc/crowdsec/peers/creds/{{ item }}.yaml
+      loop: "{{ groups['edge'] | difference([inventory_hostname]) }}"
+
+    - name: Script that sends this box's own bans to the other edge boxes
+      ansible.builtin.copy:
+        dest: /usr/local/bin/bedrock-share-bans
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/usr/bin/env python3
+          import json
+          import pathlib
+          import subprocess
+
+          state = pathlib.Path("/var/lib/crowdsec/shared-bans.json")
+          seen = set(json.loads(state.read_text())) if state.exists() else set()
+          peers = sorted(pathlib.Path("/etc/crowdsec/peers").glob("*.yaml"))
+          listed = subprocess.run(
+              ["cscli", "decisions", "list", "--origin", "crowdsec", "-o", "json"],
+              capture_output=True, text=True, check=True).stdout
+          current = set()
+          down = set()
+          for alert in json.loads(listed or "null") or []:
+              for decision in alert.get("decisions") or []:
+                  if decision.get("origin") != "crowdsec" or decision.get("scope", "").lower() != "ip":
+                      continue
+                  key = str(decision["id"])
+                  current.add(key)
+                  if key in seen:
+                      continue
+                  sent = True
+                  for peer in peers:
+                      if peer in down:
+                          sent = False
+                          continue
+                      try:
+                          result = subprocess.run(
+                              ["cscli", "-c", str(peer), "decisions", "add",
+                               "--ip", decision["value"], "--duration", decision["duration"],
+                               "--reason", "peer:" + decision.get("scenario", "")],
+                              capture_output=True, timeout=10)
+                          ok = result.returncode == 0
+                      except subprocess.TimeoutExpired:
+                          ok = False
+                      if not ok:
+                          down.add(peer)
+                          sent = False
+                  if sent:
+                      seen.add(key)
+          state.write_text(json.dumps(sorted(seen & current)))
+
+    - name: Service that shares the bans
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/bedrock-share-bans.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Send this box's CrowdSec bans to the other edge boxes
+          After=crowdsec.service
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/bedrock-share-bans
+
+    - name: Share bans every 30 seconds
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/bedrock-share-bans.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Send this box's CrowdSec bans to the other edge boxes every 30 seconds
+
+          [Timer]
+          OnBootSec=1min
+          OnUnitActiveSec=30s
+          AccuracySec=1s
+
+          [Install]
+          WantedBy=timers.target
+
     - name: CrowdSec and the bouncer on at boot
       ansible.builtin.systemd:
         name: "{{ item }}"
@@ -225,6 +365,13 @@
     - name: Blocklists timer on
       ansible.builtin.systemd:
         name: bedrock-blocklists.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+    - name: Ban sharing timer on
+      ansible.builtin.systemd:
+        name: bedrock-share-bans.timer
         enabled: true
         state: started
         daemon_reload: true
