@@ -1,0 +1,241 @@
+---
+- name: CrowdSec on the edge boxes
+  hosts: edge
+  become: true
+  vars:
+    crowdsec_version: 1.8.3
+    bouncer_version: 0.0.38
+  tasks:
+    - name: Local API on
+      ansible.builtin.debconf:
+        name: crowdsec
+        question: crowdsec/lapi
+        value: "true"
+        vtype: boolean
+
+    - name: Central API off so nothing is shared
+      ansible.builtin.debconf:
+        name: crowdsec
+        question: crowdsec/capi
+        value: "false"
+        vtype: boolean
+
+    - name: Libraries the repository module and HAProxy logging need
+      ansible.builtin.apt:
+        name:
+          - python3-debian
+          - rsyslog
+        state: present
+
+    - name: CrowdSec repository, signed by CrowdSec
+      ansible.builtin.deb822_repository:
+        name: crowdsec
+        types: deb
+        uris: https://packagecloud.io/crowdsec/crowdsec/any
+        suites: any
+        components: main
+        signed_by: https://packagecloud.io/crowdsec/crowdsec/gpgkey
+
+    - name: CrowdSec's repository wins over Ubuntu's old build
+      ansible.builtin.copy:
+        dest: /etc/apt/preferences.d/crowdsec
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          Package: crowdsec*
+          Pin: origin packagecloud.io
+          Pin-Priority: 1001
+
+    - name: Install the pinned CrowdSec
+      ansible.builtin.apt:
+        name: "crowdsec={{ crowdsec_version }}"
+        update_cache: true
+        state: present
+
+    - name: Install the pinned firewall bouncer, which creates its own API key
+      ansible.builtin.apt:
+        name: "crowdsec-firewall-bouncer-nftables={{ bouncer_version }}"
+        state: present
+
+    - name: Hold both at the pinned versions
+      ansible.builtin.dpkg_selections:
+        name: "{{ item }}"
+        selection: hold
+      loop:
+        - crowdsec
+        - crowdsec-firewall-bouncer-nftables
+
+    - name: Never share signals or pull from the Central API
+      ansible.builtin.copy:
+        dest: /etc/crowdsec/config.yaml.local
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          api:
+            server:
+              online_client:
+                sharing: false
+                pull:
+                  community: false
+                  blocklists: false
+      notify: Restart crowdsec
+
+    - name: Find the log sources the installer guessed
+      ansible.builtin.find:
+        paths: /etc/crowdsec/acquis.d
+        patterns: "setup.*.yaml"
+      register: guessed
+
+    - name: Drop the guessed log sources
+      ansible.builtin.file:
+        path: "{{ item.path }}"
+        state: absent
+      loop: "{{ guessed.files }}"
+      notify: Restart crowdsec
+
+    - name: Read HAProxy and SSH logs
+      ansible.builtin.copy:
+        dest: /etc/crowdsec/acquis.d/bedrock.yaml
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          filenames:
+            - /var/log/haproxy.log
+          labels:
+            type: haproxy
+          ---
+          filenames:
+            - /var/log/auth.log
+          labels:
+            type: syslog
+      notify: Restart crowdsec
+
+    - name: Scenarios for HAProxy, web attacks and SSH
+      ansible.builtin.command: >-
+        cscli collections install
+        crowdsecurity/haproxy
+        crowdsecurity/base-http-scenarios
+        crowdsecurity/http-cve
+        crowdsecurity/sshd
+        crowdsecurity/linux
+      changed_when: false
+
+    - name: Bouncer on IPv4 input only
+      ansible.builtin.copy:
+        dest: /etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local
+        owner: root
+        group: root
+        mode: "0600"
+        content: |
+          disable_ipv6: true
+          nftables:
+            ipv6:
+              enabled: false
+          nftables_hooks:
+            - input
+      notify: Restart bouncer
+
+    - name: Script that loads public blocklists as local bans
+      ansible.builtin.copy:
+        dest: /usr/local/bin/bedrock-blocklists
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/usr/bin/env python3
+          import ipaddress
+          import json
+          import subprocess
+          import urllib.request
+
+          def fetch(url):
+              req = urllib.request.Request(url, headers={"User-Agent": "bedrock-blocklists"})
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  return r.read().decode()
+
+          def spamhaus():
+              for line in fetch("https://www.spamhaus.org/drop/drop_v4.json").splitlines():
+                  item = json.loads(line)
+                  if "cidr" in item:
+                      yield item["cidr"]
+
+          def dshield():
+              for line in fetch("https://feeds.dshield.org/block.txt").splitlines():
+                  parts = line.split("\t")
+                  if len(parts) < 3 or line.startswith("#"):
+                      continue
+                  try:
+                      yield str(ipaddress.ip_network(f"{parts[0]}/{parts[2]}"))
+                  except ValueError:
+                      continue
+
+          for reason, source in (("spamhaus-drop", spamhaus), ("dshield-block", dshield)):
+              ranges = "\n".join(source()) + "\n"
+              subprocess.run(
+                  ["cscli", "decisions", "import", "-i", "-", "--format", "values",
+                   "--scope", "range", "--duration", "26h", "--reason", reason],
+                  input=ranges, text=True, check=True)
+
+    - name: Service that runs the blocklist script
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/bedrock-blocklists.service
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Load public blocklists into CrowdSec
+          After=crowdsec.service network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/local/bin/bedrock-blocklists
+
+    - name: Run it every day
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/bedrock-blocklists.timer
+        owner: root
+        group: root
+        mode: "0644"
+        content: |
+          [Unit]
+          Description=Load public blocklists into CrowdSec every day
+
+          [Timer]
+          OnBootSec=5min
+          OnUnitActiveSec=24h
+          Persistent=true
+
+          [Install]
+          WantedBy=timers.target
+
+    - name: CrowdSec and the bouncer on at boot
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: true
+        state: started
+      loop:
+        - crowdsec
+        - crowdsec-firewall-bouncer
+
+    - name: Blocklists timer on
+      ansible.builtin.systemd:
+        name: bedrock-blocklists.timer
+        enabled: true
+        state: started
+        daemon_reload: true
+
+  handlers:
+    - name: Restart crowdsec
+      ansible.builtin.systemd:
+        name: crowdsec
+        state: restarted
+
+    - name: Restart bouncer
+      ansible.builtin.systemd:
+        name: crowdsec-firewall-bouncer
+        state: restarted
