@@ -28,7 +28,7 @@ This installs Ansible, the Python Kubernetes client and the `kubernetes.core` co
 
 ## Describe your machines
 
-Copy `software-defined-datacenter/lifecycle/kubernetes/config/hosts.example.ini` to `software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini`, open the copy and replace the placeholders with your machines. Git ignores `hosts.ini`, so your real addresses and key paths never end up in a commit. The first node creates the cluster and the other two join it.
+Copy `software-defined-datacenter/lifecycle/kubernetes/config/hosts.example.ini` to `software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini`, open the copy and replace the placeholders with your machines. Git ignores `hosts.ini`, so your real addresses and key paths never end up in a commit. The first node creates the cluster, the other servers join it and the agents join after them.
 
 ```ini
 [server_init]
@@ -38,15 +38,24 @@ node1 ansible_host=10.0.0.11 ansible_user=debian ansible_ssh_private_key_file=~/
 node2 ansible_host=10.0.0.12 ansible_user=debian ansible_ssh_private_key_file=~/.ssh/bedrock
 node3 ansible_host=10.0.0.13 ansible_user=debian ansible_ssh_private_key_file=~/.ssh/bedrock
 
+[rke2_agents]
+node4 ansible_host=10.0.0.14 ansible_user=debian ansible_ssh_private_key_file=~/.ssh/bedrock
+node5 ansible_host=10.0.0.15 ansible_user=debian ansible_ssh_private_key_file=~/.ssh/bedrock
+node6 ansible_host=10.0.0.16 ansible_user=debian ansible_ssh_private_key_file=~/.ssh/bedrock
+
 [rke2_servers:children]
 server_init
 server_join
+
+[rke2_nodes:children]
+rke2_servers
+rke2_agents
 ```
 
 Check that Ansible can reach every node:
 
 ```sh
-ansible -i software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini rke2_servers -m ping
+ansible -i software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini rke2_nodes -m ping
 ```
 
 Each node should answer with `pong`.

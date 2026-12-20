@@ -31,6 +31,10 @@ The bootstrap refuses to run once a failover has happened, because it would turn
 | `server_init` | The first node, which creates the cluster |
 | `server_join` | The other server nodes, joined one at a time |
 | `rke2_servers` | Both groups together |
+| `rke2_agents` | The agent nodes. They run workloads and hold no etcd |
+| `rke2_nodes` | Every server and agent |
+
+The bootstrap reads the node counts from these groups and hardcodes none of them. Servers must be an odd number so etcd keeps a majority.
 
 ## Variables
 

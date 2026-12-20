@@ -1,8 +1,9 @@
-{% if rke2_join | default(false) %}
+{% if rke2_join | default(false) or rke2_agent | default(false) %}
 server: {{ hostvars[groups['server_init'][0]].rke2_join_url }}
 token: {{ hostvars[groups['server_init'][0]].rke2_token }}
 {% endif %}
 profile: cis
+{% if not rke2_agent | default(false) %}
 cni: cilium
 disable-kube-proxy: true
 tls-san: {{ groups['rke2_servers'] | map('extract', hostvars, 'ansible_host') | list | to_json }}
@@ -14,6 +15,7 @@ disable:
   - rke2-traefik
 kube-apiserver-arg:
   - "enable-admission-plugins=NodeRestriction,DenyServiceExternalIPs"
+{% endif %}
 kubelet-arg:
   - "pod-max-pids=4096"
   - "tls-cipher-suites=TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256,TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305,TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305"

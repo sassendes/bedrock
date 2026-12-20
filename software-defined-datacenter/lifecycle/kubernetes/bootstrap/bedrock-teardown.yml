@@ -1,6 +1,6 @@
 ---
 - name: Tear down bedrock cleanly on all nodes
-  hosts: rke2_servers
+  hosts: rke2_nodes
   become: true
   any_errors_fatal: true
   vars_prompt:

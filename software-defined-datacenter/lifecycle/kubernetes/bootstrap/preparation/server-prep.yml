@@ -92,7 +92,39 @@
         path: /etc/rancher/rke2/rke2.yaml
         timeout: 900
 
-- name: kubectl on every node
+- name: Join the agents
+  hosts: rke2_agents
+  become: true
+  tasks:
+    - name: Write RKE2 config (agent)
+      no_log: true
+      vars:
+        rke2_agent: true
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../../config/rke2-config.yaml.j2"
+        dest: /etc/rancher/rke2/config.yaml
+        mode: "0600"
+
+    - name: Start rke2-agent
+      ansible.builtin.systemd:
+        name: rke2-agent
+        enabled: true
+        state: started
+
+    - name: Wait for this agent's node to be Ready
+      delegate_to: localhost
+      become: false
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+        kind: Node
+        name: "{{ ansible_facts['nodename'] | lower }}"
+        wait: true
+        wait_condition:
+          type: Ready
+          status: "True"
+        wait_timeout: 900
+
+- name: kubectl on every server
   hosts: rke2_servers
   become: true
   tasks:
