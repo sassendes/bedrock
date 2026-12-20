@@ -15,7 +15,7 @@ make rotate-openbao-cert
 
 | Step | What it does |
 |---|---|
-| 1 | Issues a new certificate from `pki_openbao/issue/openbao` for the service, the three pod names and localhost |
+| 1 | Issues a new certificate from `pki_openbao/issue/openbao` for the service, every pod name and localhost |
 | 2 | Writes it into `openbao-tls` and `openbao-ca` with both the old and the new CA, so clients trust either during the switch |
 | 3 | Waits until every pod sees the new file, then sends it `SIGHUP`. OpenBao reloads its listener certificate without a restart or a seal |
 | 4 | Checks that every pod serves a certificate the intermediate vouches for |

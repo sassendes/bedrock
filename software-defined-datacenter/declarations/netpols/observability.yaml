@@ -258,6 +258,25 @@ specs:
         http:
         - method: GET
           path: '/-/healthy'
+  - fromEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: alertmanager
+    toPorts:
+    - ports:
+      - port: '9094'
+        protocol: TCP
+      - port: '9094'
+        protocol: UDP
+  egress:
+  - toEndpoints:
+    - matchLabels:
+        app.kubernetes.io/name: alertmanager
+    toPorts:
+    - ports:
+      - port: '9094'
+        protocol: TCP
+      - port: '9094'
+        protocol: UDP
 - description: grafana
   endpointSelector:
     matchLabels:

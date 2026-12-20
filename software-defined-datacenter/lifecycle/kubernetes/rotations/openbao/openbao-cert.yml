@@ -1,3 +1,17 @@
+- name: Read how many OpenBao pods run
+  when: openbao_pods is not defined
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: StatefulSet
+    namespace: openbao
+    name: openbao
+  register: bao_sts_live
+
+- name: Name every OpenBao pod
+  when: openbao_pods is not defined
+  ansible.builtin.set_fact:
+    openbao_pods: "{{ range(bao_sts_live.resources[0].spec.replicas) | map('string') | map('regex_replace', '^', 'openbao-') | list }}"
+
 - name: OpenBao serves a certificate from its own pki, renewed when under 30 days are left
   ansible.builtin.shell: |
     set -euo pipefail
@@ -17,7 +31,7 @@
     fi
     bao write -format=json pki_openbao/issue/openbao \
       common_name=openbao.openbao.svc \
-      alt_names=openbao,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+      alt_names=openbao,openbao.openbao.svc.cluster.local,{{ openbao_pods | map('regex_replace', '$', '.openbao-internal.openbao.svc') | join(',') }},localhost \
       ip_sans=127.0.0.1 > "$d/issued.json"
     jq -r '.data.certificate, .data.issuing_ca' "$d/issued.json" > "$d/tls.crt"
     jq -r '.data.private_key' "$d/issued.json" > "$d/tls.key"
@@ -29,7 +43,7 @@
     kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt="$d/tls.crt" --from-file=tls.key="$d/tls.key" --from-file=ca.crt="$d/both.crt" --dry-run=client -o yaml | kubectl apply -f -
     kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt="$d/both.crt" --dry-run=client -o yaml | kubectl apply -f -
     want=$(sha256sum < "$d/tls.crt" | cut -d' ' -f1)
-    for pod in openbao-0 openbao-1 openbao-2; do
+    for pod in $PODS; do
       seen=no
       for try in $(seq 1 30); do
         got=$(kubectl -n openbao exec "$pod" -c openbao -- cat /openbao/tls/tls.crt | sha256sum | cut -d' ' -f1)
@@ -39,7 +53,7 @@
       if [ "$seen" != yes ]; then echo "$pod never saw the new certificate"; exit 1; fi
       kubectl -n openbao exec "$pod" -c openbao -- sh -c 'kill -HUP 1'
     done
-    for pod in openbao-0 openbao-1 openbao-2; do
+    for pod in $PODS; do
       ok=no
       for try in $(seq 1 12); do
         if kubectl -n openbao exec -i "$pod" -c openbao -- sh -c 'cat > /tmp/anchor.crt && BAO_CACERT=/tmp/anchor.crt bao status >/dev/null; rc=$?; rm -f /tmp/anchor.crt; [ "$rc" -ne 1 ]' < "$d/anchor.crt"; then
@@ -60,6 +74,7 @@
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
     FORCE: "{{ force_openbao_cert | default(false) | bool | lower }}"
+    PODS: "{{ openbao_pods | join(' ') }}"
     BAO_ROOT: "{{ (lookup('file', lookup('env', 'HOME') + '/.bedrock/openbao-init.json') | from_json).root_token }}"
   register: openbao_cert
   changed_when: "'issued' in openbao_cert.stdout"

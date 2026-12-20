@@ -33,6 +33,14 @@ data:
         leader_api_addr     = "https://openbao-2.openbao-internal.openbao.svc:8200"
         leader_ca_cert_file = "/openbao/tls/ca.crt"
       }
+      retry_join {
+        leader_api_addr     = "https://openbao-3.openbao-internal.openbao.svc:8200"
+        leader_ca_cert_file = "/openbao/tls/ca.crt"
+      }
+      retry_join {
+        leader_api_addr     = "https://openbao-4.openbao-internal.openbao.svc:8200"
+        leader_ca_cert_file = "/openbao/tls/ca.crt"
+      }
     }
 
     audit "file" "to-stdout" {
@@ -49,7 +57,7 @@ metadata:
   namespace: openbao
 spec:
   serviceName: openbao-internal
-  replicas: 3
+  replicas: 5
   podManagementPolicy: Parallel
   selector:
     matchLabels:
@@ -228,7 +236,7 @@ metadata:
   name: openbao
   namespace: openbao
 spec:
-  minAvailable: 2
+  minAvailable: 4
   selector:
     matchLabels:
       app: openbao

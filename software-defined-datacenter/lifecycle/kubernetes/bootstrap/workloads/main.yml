@@ -5,6 +5,7 @@
   vars:
     kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
     declarations: "{{ playbook_dir }}/../../../../declarations"
+    openbao_pods: "{{ range((lookup('ansible.builtin.file', declarations ~ '/openbao/openbao.yaml') | from_yaml_all | selectattr('kind', 'equalto', 'StatefulSet') | first).spec.replicas) | map('string') | map('regex_replace', '^', 'openbao-') | list }}"
     nats_enabled: false
     valkey_enabled: false
     kafka_enabled: false

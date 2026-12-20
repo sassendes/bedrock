@@ -13,9 +13,10 @@ Every budget in bedrock allows one pod down at a time. Each one is written as a 
 |---|---|---|---|
 | `kyverno-admission-controller` | `kyverno` | Kyverno's admission controller | `software-defined-datacenter/declarations/kyverno/admission/admission-pdb.yaml` |
 | `garage` | `garage` | Garage, `minAvailable: 2` | `software-defined-datacenter/declarations/storage/garage/garage.yaml` |
-| `openbao` | `openbao` | OpenBao, `minAvailable: 2` | `software-defined-datacenter/declarations/openbao/openbao.yaml` |
+| `openbao` | `openbao` | OpenBao, `minAvailable: 4` | `software-defined-datacenter/declarations/openbao/openbao.yaml` |
 | `bedrock-decider` | `bedrock-failover` | The two deciders, `minAvailable: 1` | `software-defined-datacenter/declarations/failover/failover-basic/decider.yaml` |
 | `prometheus` | `observability` | Prometheus | `software-defined-datacenter/declarations/observability/prometheus/prometheus.yaml` |
+| `alertmanager` | `observability` | The two Alertmanagers, `minAvailable: 1` | `software-defined-datacenter/declarations/observability/alerting/alert-manager.yaml` |
 | `loki` | `observability` | Loki | `software-defined-datacenter/declarations/observability/loki/loki-pdb.yaml` |
 | `<cluster>-pooler-rw` | each database namespace | That cluster's PgBouncer pooler | `software-defined-datacenter/declarations/database/pooler.yaml` |
 | `nats` | `nats` | NATS | `software-defined-datacenter/declarations/event-buses/nats.yaml` |
@@ -34,7 +35,7 @@ Some workloads get their budgets from their operator instead of from the reposit
 
 ## Workloads with no budget
 
-Tempo, Grafana, Alertmanager, OpenCost and Reloader run a single pod, so a budget would block every drain. They lose nothing important while they restart. The DaemonSets, Alloy, node-exporter and Falco, are not evicted by a drain.
+Tempo, Grafana, OpenCost and Reloader run a single pod, so a budget would block every drain. They lose nothing important while they restart. The DaemonSets, Alloy, node-exporter and Falco, are not evicted by a drain.
 
 ## Check a budget
 

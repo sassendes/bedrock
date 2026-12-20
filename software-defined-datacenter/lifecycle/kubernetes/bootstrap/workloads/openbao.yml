@@ -15,7 +15,7 @@
     cd "$d"
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 7 -subj /CN=bedrock-openbao-bootstrap -addext basicConstraints=critical,CA:TRUE,pathlen:0 -addext keyUsage=critical,keyCertSign,cRLSign -keyout ca.key -out ca.crt
     openssl req -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -subj /CN=openbao.openbao.svc -keyout tls.key -out tls.csr
-    printf 'subjectAltName=DNS:openbao,DNS:openbao.openbao.svc,DNS:openbao.openbao.svc.cluster.local,DNS:openbao-0.openbao-internal.openbao.svc,DNS:openbao-1.openbao-internal.openbao.svc,DNS:openbao-2.openbao-internal.openbao.svc,DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
+    printf 'subjectAltName=DNS:openbao,DNS:openbao.openbao.svc,DNS:openbao.openbao.svc.cluster.local,{{ openbao_pods | map('regex_replace', '^', 'DNS:') | map('regex_replace', '$', '.openbao-internal.openbao.svc') | join(',') }},DNS:localhost,IP:127.0.0.1\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n' > leaf.ext
     openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 7 -extfile leaf.ext -out tls.crt
     kubectl -n openbao create secret generic openbao-tls --from-file=tls.crt --from-file=tls.key --from-file=ca.crt
     kubectl -n secrets-store create configmap openbao-ca --from-file=ca.crt --dry-run=client -o yaml | kubectl apply -f -
@@ -94,7 +94,7 @@
     state: present
     src: "{{ declarations }}/openbao/openbao.yaml"
 
-- name: Wait for the three OpenBao pods to run
+- name: Wait for every OpenBao pod to run
   kubernetes.core.k8s_info:
     kubeconfig: "{{ kubeconfig }}"
     kind: Pod
@@ -104,7 +104,7 @@
   register: bao_pods
   until: >
     bao_pods.resources | default([])
-    | selectattr('status.phase', 'equalto', 'Running') | list | length == 3
+    | selectattr('status.phase', 'equalto', 'Running') | list | length == openbao_pods | length
   retries: 60
   delay: 10
 
@@ -138,7 +138,7 @@
 - name: Every OpenBao pod unseals itself as it joins raft
   ansible.builtin.include_tasks: "{{ playbook_dir }}/../../rotations/openbao/openbao-unsealed.yml"
 
-- name: Wait for all three OpenBao pods ready
+- name: Wait for every OpenBao pod ready
   kubernetes.core.k8s_info:
     kubeconfig: "{{ kubeconfig }}"
     kind: StatefulSet
@@ -147,7 +147,7 @@
   register: bao_sts
   until: >
     bao_sts.resources | default([]) | length > 0 and
-    (bao_sts.resources[0].status.readyReplicas | default(0)) >= 3
+    (bao_sts.resources[0].status.readyReplicas | default(0)) >= bao_sts.resources[0].spec.replicas
   retries: 30
   delay: 10
 
@@ -330,7 +330,7 @@
       inter pki_failover "bedrock failover ca"
       inter pki_openbao "bedrock openbao ca"
       bao write pki_openbao/roles/openbao \
-        allowed_domains=openbao,openbao.openbao.svc,openbao.openbao.svc.cluster.local,openbao-0.openbao-internal.openbao.svc,openbao-1.openbao-internal.openbao.svc,openbao-2.openbao-internal.openbao.svc,localhost \
+        allowed_domains=openbao,openbao.openbao.svc,openbao.openbao.svc.cluster.local,{{ openbao_pods | map('regex_replace', '$', '.openbao-internal.openbao.svc') | join(',') }},localhost \
         allow_bare_domains=true allow_subdomains=false allow_glob_domains=false allow_wildcard_certificates=false \
         allow_localhost=true allow_ip_sans=true server_flag=true client_flag=true \
         key_type=ec key_bits=256 ttl=8760h max_ttl=8760h >/dev/null

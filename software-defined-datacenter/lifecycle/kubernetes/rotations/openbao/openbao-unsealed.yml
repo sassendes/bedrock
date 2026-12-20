@@ -1,3 +1,17 @@
+- name: Read how many OpenBao pods run
+  when: openbao_pods is not defined
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: StatefulSet
+    namespace: openbao
+    name: openbao
+  register: bao_sts_live
+
+- name: Name every OpenBao pod
+  when: openbao_pods is not defined
+  ansible.builtin.set_fact:
+    openbao_pods: "{{ range(bao_sts_live.resources[0].spec.replicas) | map('string') | map('regex_replace', '^', 'openbao-') | list }}"
+
 - name: Wait for every OpenBao pod to unseal itself
   ansible.builtin.shell: |
     set -u
@@ -14,5 +28,5 @@
     done
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
-    PODS: "{{ bao_pods_to_check | default('openbao-0 openbao-1 openbao-2') }}"
+    PODS: "{{ bao_pods_to_check | default(openbao_pods | join(' ')) }}"
   changed_when: false

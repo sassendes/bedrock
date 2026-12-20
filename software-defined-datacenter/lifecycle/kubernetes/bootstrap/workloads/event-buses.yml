@@ -14,7 +14,7 @@
   register: nats_sts
   until: >
     nats_sts.resources | default([]) | length > 0 and
-    (nats_sts.resources[0].status.readyReplicas | default(0)) >= 3
+    (nats_sts.resources[0].status.readyReplicas | default(0)) >= nats_sts.resources[0].spec.replicas
   retries: 40
   delay: 15
 
@@ -34,7 +34,7 @@
   register: valkey_sts
   until: >
     valkey_sts.resources | default([]) | length > 0 and
-    (valkey_sts.resources[0].status.readyReplicas | default(0)) >= 3
+    (valkey_sts.resources[0].status.readyReplicas | default(0)) >= valkey_sts.resources[0].spec.replicas
   retries: 40
   delay: 15
 
@@ -48,7 +48,7 @@
   register: valkey_proxy
   until: >
     valkey_proxy.resources | default([]) | length > 0 and
-    (valkey_proxy.resources[0].status.readyReplicas | default(0)) >= 2
+    (valkey_proxy.resources[0].status.readyReplicas | default(0)) >= valkey_proxy.resources[0].spec.replicas
   retries: 40
   delay: 15
 

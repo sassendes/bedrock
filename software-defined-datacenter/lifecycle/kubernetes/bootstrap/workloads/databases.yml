@@ -74,7 +74,7 @@
 - name: Every OpenBao pod holds the database intermediate it checks postgres with
   ansible.builtin.shell: |
     set -eu
-    for pod in openbao-0 openbao-1 openbao-2; do
+    for pod in {{ openbao_pods | join(' ') }}; do
       kubectl -n openbao exec "$pod" -c openbao -- sh -c 'grep -q "BEGIN CERTIFICATE" /etc/bedrock/db-ca/ca.crt'
     done
   environment:

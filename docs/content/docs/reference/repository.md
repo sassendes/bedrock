@@ -21,7 +21,7 @@ description: "Where each part of a tenant lives in the repository."
 | `software-defined-datacenter/declarations/observability/` | Prometheus and exporters, Loki and Alloy, Tempo, Grafana and dashboards, alerting, OpenCost, Falco |
 | `software-defined-datacenter/declarations/event-buses/` | NATS, Valkey and Kafka |
 | `software-defined-datacenter/declarations/failover/failover-basic/` | The failover controller's deployment, admission policies, network policy and alerts |
-| `software-defined-datacenter/declarations/openbao/` | OpenBao: three pods on raft |
+| `software-defined-datacenter/declarations/openbao/` | OpenBao: five pods on raft |
 | `software-defined-datacenter/declarations/secrets-store/` | The Secrets Store CSI driver and the OpenBao CSI provider |
 | `software-defined-datacenter/declarations/secrets/` | The Longhorn encryption settings. The key itself is made by the bootstrap |
 | `software-defined-datacenter/lifecycle/kubernetes/dependencies/` | Controller setup |
