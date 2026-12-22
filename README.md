@@ -112,7 +112,7 @@ software-defined-datacenter/            the datacenter bedrock deploys
       database/                         adding a live replica
       config/                           RKE2 and Cilium config, the audit policy, the inventory example
       dependencies/                     controller setup
-    edge/                               the edge boxes: hardening first, the rest of the edge next
+    edge/                               the edge boxes outside the cluster, `make edge` runs edge.yml
   declarations/                         every Kubernetes manifest the bootstrap applies
     platform/                           namespaces, priority classes
     netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny

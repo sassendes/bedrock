@@ -1,0 +1,7 @@
+---
+- ansible.builtin.import_playbook: user.yml
+- ansible.builtin.import_playbook: hardening.yml
+- ansible.builtin.import_playbook: nftables.yml
+- ansible.builtin.import_playbook: chrony.yml
+- ansible.builtin.import_playbook: haproxy.yml
+- ansible.builtin.import_playbook: crowdsec.yml

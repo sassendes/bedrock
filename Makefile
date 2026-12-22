@@ -1,14 +1,18 @@
 INVENTORY ?= software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini
+EDGE_INVENTORY ?= software-defined-datacenter/lifecycle/edge/config/hosts.ini
 
-.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-openbao-cert rotate-openbao-seal rotate-grafana-password remove-longhorn-key add-replica
+.PHONY: teardown deploy redeploy edge check check-allowlist rotate-proof-key rotate-openbao-cert rotate-openbao-seal rotate-grafana-password remove-longhorn-key add-replica
 teardown:
 	ansible-playbook -i $(INVENTORY) software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-teardown.yml
 
 deploy:
 	ansible-playbook -i $(INVENTORY) software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml
 redeploy: teardown deploy
+edge:
+	ansible-playbook -i $(EDGE_INVENTORY) software-defined-datacenter/lifecycle/edge/edge.yml
 check: check-allowlist
 	ansible-playbook -i software-defined-datacenter/lifecycle/kubernetes/config/hosts.example.ini software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml --syntax-check
+	ansible-playbook -i software-defined-datacenter/lifecycle/edge/config/hosts.example.ini software-defined-datacenter/lifecycle/edge/edge.yml --syntax-check
 check-allowlist:
 	@f=software-defined-datacenter/declarations/kyverno/admission/registry-allowlist.yaml; n=$$(grep -c "p.matches(r'" $$f); u=$$(grep -o "p.matches(r'[^']*')" $$f | sort -u | wc -l); \
 	if [ "$$n" -lt 3 ] || [ "$$u" -ne 1 ]; then echo "the registry allowlists in $$f drifted: $$n patterns, $$u different"; exit 1; fi

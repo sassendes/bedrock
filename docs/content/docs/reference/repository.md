@@ -24,6 +24,8 @@ description: "Where each part of a tenant lives in the repository."
 | `software-defined-datacenter/declarations/openbao/` | OpenBao: five pods on raft |
 | `software-defined-datacenter/declarations/secrets-store/` | The Secrets Store CSI driver and the OpenBao CSI provider |
 | `software-defined-datacenter/declarations/secrets/` | The Longhorn encryption settings. The key itself is made by the bootstrap |
+| `software-defined-datacenter/lifecycle/edge/` | The edge boxes outside the cluster. `edge.yml` runs `user.yml`, `hardening.yml`, `nftables.yml`, `chrony.yml`, `haproxy.yml` and `crowdsec.yml` on every box at once. The tunnel into the cluster does not exist yet, so HAProxy answers 503 |
+| `software-defined-datacenter/lifecycle/edge/config/` | The inventory example. The real `hosts.ini` is listed in `.gitignore` |
 | `software-defined-datacenter/lifecycle/kubernetes/dependencies/` | Controller setup |
 | `software-defined-datacenter/failover/failover-basic/` | The failover controller's Go code, its Dockerfile and its TLA+ models |
 | `.github/workflows/` | Builds and publishes the failover controller's image |

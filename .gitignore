@@ -1,4 +1,5 @@
 software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini
+software-defined-datacenter/lifecycle/edge/config/hosts.ini
 .terraform/
 *.tfstate
 *.tfstate.backup

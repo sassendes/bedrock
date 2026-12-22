@@ -17,6 +17,7 @@ description: "The files, variables and stages of the bootstrap and teardown play
 | `make rotate-openbao-cert` | Issues OpenBao a new listener certificate and swaps it in without downtime, see [rotate OpenBao's certificate]({{< relref "/docs/tasks/rotate-openbao-cert" >}}) |
 | `make rotate-openbao-seal` | Puts a new static seal key beside the old one, restarts every OpenBao pod, proves the new key alone unseals one pod and then removes the old key |
 | `make rotate-proof-key` | Rotates the failover controller's proof key with an overlap, no downtime |
+| `make edge` | Sets up every edge box, a fresh one or one that is already running. Uses `software-defined-datacenter/lifecycle/edge/config/hosts.ini`, or `EDGE_INVENTORY=path/to/hosts.ini` |
 | `make rotate-grafana-password` | Sets a new Grafana admin password in Grafana, OpenBao and on the controller, no restart, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
 | `make remove-longhorn-key` | Removes the Longhorn encryption key from the controller, once the cluster is known to hold the same one, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
 | `make add-replica REPLICA=<name>` | Adds a live replica behind the current primary, see [add a live replica]({{< relref "/docs/tasks/add-replica" >}}) |

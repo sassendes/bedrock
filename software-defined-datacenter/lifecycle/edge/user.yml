@@ -1,0 +1,59 @@
+---
+- name: The bedrock user, the only one that runs the rest
+  hosts: edge
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Refuse to run without the bedrock key
+      ansible.builtin.assert:
+        that: bedrock_public_key is defined
+        fail_msg: "set bedrock_public_key in the inventory"
+
+    - name: Try to log in as bedrock
+      ansible.builtin.ping:
+      ignore_unreachable: true
+      register: as_bedrock
+
+    - name: Log in as the first user when bedrock does not exist yet
+      ansible.builtin.set_fact:
+        ansible_user: "{{ first_user | default('root') }}"
+      when: as_bedrock.unreachable | default(false)
+
+    - name: Create the bedrock user
+      ansible.builtin.user:
+        name: bedrock
+        shell: /bin/bash
+        password: "*"
+        update_password: always
+
+    - name: SSH directory for bedrock
+      ansible.builtin.file:
+        path: /home/bedrock/.ssh
+        state: directory
+        owner: bedrock
+        group: bedrock
+        mode: "0700"
+
+    - name: Only the bedrock key may log in
+      ansible.builtin.copy:
+        dest: /home/bedrock/.ssh/authorized_keys
+        content: "{{ lookup('ansible.builtin.file', bedrock_public_key) }}\n"
+        owner: bedrock
+        group: bedrock
+        mode: "0600"
+
+    - name: Sudo without a password for bedrock
+      ansible.builtin.copy:
+        dest: /etc/sudoers.d/bedrock
+        content: "bedrock ALL=(ALL) NOPASSWD:ALL\n"
+        owner: root
+        group: root
+        mode: "0440"
+        validate: visudo -cf %s
+
+    - name: Everything after this runs as bedrock
+      ansible.builtin.set_fact:
+        ansible_user: bedrock
+
+    - name: Check that bedrock can log in and become root
+      ansible.builtin.ping:
