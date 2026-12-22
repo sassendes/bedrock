@@ -350,6 +350,98 @@ fn net_needs_a_neighbor_to_partition() {
 }
 
 #[test]
+fn a_targeted_net_stomp_hits_on_the_neighbors_own_interface() {
+    let s = fake_node();
+    s.file("sys/class/net/cilium0/ifindex", "9\n");
+    let host = s.host();
+    let net = weapons::named("net").unwrap();
+    let mut d = dice();
+    let mut targeted = 0;
+    for _ in 0..1000 {
+        let plan = net.aim(&mut d, &host).unwrap();
+        let fields = plan.fields();
+        let field = |key: &str| {
+            fields
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        if field("target") != "any" {
+            targeted += 1;
+            assert_eq!(
+                field("interface"),
+                "eth0",
+                "the only neighbor is on eth0: {fields:?}"
+            );
+        }
+    }
+    assert!(
+        targeted > 100,
+        "only {targeted} of 1000 stomps aimed at a neighbor"
+    );
+}
+
+#[test]
+fn cgroup_never_freezes_its_own_group_or_one_above_it() {
+    let s = fake_node();
+    s.file("proc/self/cgroup", "0::/kubepods.slice/pod1\n");
+    for knob in [
+        "memory.max",
+        "memory.current",
+        "cpu.max",
+        "pids.max",
+        "cgroup.freeze",
+    ] {
+        s.file(&format!("sys/fs/cgroup/kubepods.slice/pod2/{knob}"), "x\n");
+    }
+    let host = s.host();
+    let cgroup = weapons::named("cgroup").unwrap();
+    let mut d = dice();
+    let mut other = 0;
+    for _ in 0..1000 {
+        let Some(plan) = cgroup.aim(&mut d, &host) else {
+            continue;
+        };
+        let target = plan
+            .fields()
+            .iter()
+            .find(|(k, _)| *k == "write")
+            .map(|(_, v)| v.clone())
+            .unwrap();
+        assert!(
+            !target.contains("kubepods.slice/pod1"),
+            "aimed at its own group: {target}"
+        );
+        assert!(target.contains("pod2"), "{target}");
+        other += 1;
+    }
+    assert!(other > 0, "never found a group it was allowed to hit");
+}
+
+#[test]
+fn walk_for_a_folder_does_not_give_up_on_the_files_beside_it() {
+    let s = Scratch::new("walk-folder");
+    for i in 0..12 {
+        s.file(&format!("var/f{i}"), "x");
+    }
+    s.folder("var/keep");
+    let host = s.host();
+    let mut d = dice();
+    let mut found = 0;
+    for _ in 0..300 {
+        if let Some(path) = pick::walk(&mut d, &host.at("var"), Want::Folder) {
+            assert!(path.is_dir(), "{path:?} is not a folder");
+            found += 1;
+        }
+    }
+    assert!(
+        found > 250,
+        "a folder was there every time, found only {found} of 300"
+    );
+}
+
+#[test]
 fn the_same_seed_aims_the_same_way() {
     let s = fake_node();
     let host = s.host();

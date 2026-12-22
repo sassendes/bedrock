@@ -29,6 +29,13 @@ impl Weapon for Cgroup {
             host.sys_at("fs/cgroup")
         };
         let group = pick::walk(dice, &start, Want::Folder)?;
+        // A freeze or a pids cap on brute-force's own group, or any group above it, would hold brute-force
+        // itself with nothing left to lift it. Only the self weapon is meant to be able to do that.
+        if let Some(own) = pick::own_cgroup(host)
+            && (own == group || own.starts_with(&group))
+        {
+            return None;
+        }
         let (knob, value) = match dice.between(0, 3) {
             0 => {
                 let used = pick::read_number(&group.join("memory.current"))

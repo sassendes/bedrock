@@ -108,7 +108,10 @@ fn is_real_folder(path: &Path) -> bool {
 pub fn walk(dice: &mut Dice, start: &Path, want: Want) -> Option<PathBuf> {
     let mut here = start.to_path_buf();
     for _ in 0..DEEPEST {
-        let list = listing(&here);
+        let mut list = listing(&here);
+        if want == Want::Folder {
+            list.retain(|path| is_real_folder(path));
+        }
         if list.is_empty() {
             return (want != Want::File && here != start).then_some(here);
         }
@@ -120,9 +123,23 @@ pub fn walk(dice: &mut Dice, start: &Path, want: Want) -> Option<PathBuf> {
             here = next;
             continue;
         }
-        return (want != Want::Folder).then_some(next);
+        return Some(next);
     }
     (want != Want::File && here != start).then_some(here)
+}
+
+// own_cgroup is the cgroup2 directory brute-force runs in, read from its own entry. None when it cannot
+// be read, so a caller that must avoid it fails closed by treating nothing as known rather than guessing.
+pub fn own_cgroup(host: &Host) -> Option<PathBuf> {
+    let content = fs::read_to_string(host.proc_at("self/cgroup")).ok()?;
+    let path = content
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))?
+        .trim();
+    Some(
+        host.sys_at("fs/cgroup")
+            .join(path.strip_prefix('/').unwrap_or(path)),
+    )
 }
 
 pub fn target(dice: &mut Dice, host: &Host, want: Want) -> Option<PathBuf> {

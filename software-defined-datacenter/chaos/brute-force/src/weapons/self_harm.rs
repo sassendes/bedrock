@@ -56,7 +56,7 @@ impl Stomp for SelfHarmPlan {
         fields
     }
 
-    fn strike(&self, _host: &Host) -> io::Result<String> {
+    fn strike(&self, host: &Host) -> io::Result<String> {
         let pid = self.pid as libc::pid_t;
         match self.harm {
             Harm::Kill => {
@@ -68,7 +68,8 @@ impl Stomp for SelfHarmPlan {
                 Ok(String::from("aborted brute-force"))
             }
             Harm::ForkBomb => {
-                let made = sys::spawn_holders(self.forks, self.seconds);
+                let escape = sys::escape_cgroup(&host.sys_at("fs/cgroup"));
+                let made = sys::spawn_holders(self.forks, self.seconds, escape.as_deref());
                 Ok(format!(
                     "forked {made} of {} for {}s",
                     self.forks, self.seconds

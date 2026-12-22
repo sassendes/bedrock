@@ -1,7 +1,7 @@
 use std::ffi::{CString, OsStr};
 use std::io;
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -72,11 +72,42 @@ pub fn exit_now(code: i32) -> ! {
     unsafe { libc::_exit(code) }
 }
 
-pub fn spawn_holders(count: u64, seconds: u64) -> u64 {
+// escape_cgroup makes a leaf cgroup beside the pod's slice and returns it, so the fork weapons can move
+// their children out of the pod. The pod's pid cap would otherwise count them and stop brute-force forking.
+// It returns None off a real cgroup2 filesystem, so the fork weapons just hold their children in place.
+pub fn escape_cgroup(cgroup_root: &Path) -> Option<PathBuf> {
+    if !cgroup_root.join("cgroup.procs").is_file() {
+        return None;
+    }
+    let leaf = cgroup_root.join("brute-force");
+    let _ = std::fs::create_dir(&leaf);
+    leaf.join("cgroup.procs").is_file().then_some(leaf)
+}
+
+// thread_ids lists every thread of a process, the main one first. A process with none listed is read as
+// the one thread whose id is the pid, so a caller always has at least that to act on.
+pub fn thread_ids(pid: u32) -> Vec<libc::pid_t> {
+    let main = pid as libc::pid_t;
+    let mut tids = vec![main];
+    if let Ok(dir) = std::fs::read_dir(format!("/proc/{pid}/task")) {
+        let mut rest: Vec<libc::pid_t> = dir
+            .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse().ok())
+            .filter(|&tid| tid != main)
+            .collect();
+        rest.sort_unstable();
+        tids.extend(rest);
+    }
+    tids
+}
+
+pub fn spawn_holders(count: u64, seconds: u64, escape: Option<&Path>) -> u64 {
     let mut made = 0;
     while made < count {
         match fork() {
             Ok(Forked::Child) => {
+                if let Some(dir) = escape {
+                    let _ = std::fs::write(dir.join("cgroup.procs"), b"0\n");
+                }
                 hold(seconds);
                 exit_now(0);
             }

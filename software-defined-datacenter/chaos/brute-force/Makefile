@@ -1,4 +1,4 @@
-VERSION ?= 0.1
+VERSION ?= 0.2
 IMAGE ?= ghcr.io/sassendes/bedrock-brute-force:$(VERSION)
 
 .PHONY: build test image print-image

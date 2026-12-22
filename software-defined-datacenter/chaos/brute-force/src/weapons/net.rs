@@ -75,8 +75,6 @@ impl Weapon for Net {
     }
 
     fn aim(&self, dice: &mut Dice, host: &Host) -> Option<Box<dyn Stomp>> {
-        let interface = dice.pick(&pick::interfaces(host))?.clone();
-        let index = pick::interface_index(host, &interface)?;
         let egress = pick::chance(dice, 50);
         let modes: &[Mode] = if egress {
             &[
@@ -90,12 +88,15 @@ impl Weapon for Net {
             &[Mode::Drop, Mode::Corrupt, Mode::Partition]
         };
         let mode = pick::one(dice, modes);
-        let neighbors = pick::neighbors(host);
-        let target = if mode == Mode::Partition || pick::chance(dice, 50) {
-            Some(dice.pick(&neighbors)?.0)
+        // A target is reached through one interface. Dropping on any other link, or on lo, drops none
+        // of its traffic, so a targeted stomp runs on the interface the neighbor is reached through.
+        let (interface, target) = if mode == Mode::Partition || pick::chance(dice, 50) {
+            let (ip, device) = dice.pick(&pick::neighbors(host))?.clone();
+            (device, Some(ip))
         } else {
-            None
+            (dice.pick(&pick::interfaces(host))?.clone(), None)
         };
+        let index = pick::interface_index(host, &interface)?;
         Some(Box::new(NetPlan {
             header: pick::link_header(host, &interface),
             interface,

@@ -39,8 +39,9 @@ impl Stomp for PidsPlan {
         ]
     }
 
-    fn strike(&self, _host: &Host) -> io::Result<String> {
-        let made = sys::spawn_holders(self.count, self.seconds);
+    fn strike(&self, host: &Host) -> io::Result<String> {
+        let escape = sys::escape_cgroup(&host.sys_at("fs/cgroup"));
+        let made = sys::spawn_holders(self.count, self.seconds, escape.as_deref());
         Ok(format!(
             "holding {made} of {} pids for {}s",
             self.count, self.seconds

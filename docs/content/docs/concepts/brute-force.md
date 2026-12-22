@@ -68,7 +68,7 @@ Weight 14 each. About 39 percent of all stomps.
 | routes | Deletes a route or forgets a neighbor |
 | dns | Points the node at a bad resolver or adds a false entry to `/etc/hosts` |
 
-The net weapon runs as an eBPF program on the interface. On kernels with TCX it runs ahead of Cilium and hands on every packet it leaves alone. So Cilium keeps working on the traffic that brute-force does not touch.
+The net weapon runs as an eBPF program on the interface. On kernels with TCX it runs ahead of Cilium and hands on every packet it leaves alone. So Cilium keeps working on the traffic that brute-force does not touch. When a stomp is aimed at a neighbor it runs on the interface that neighbor is reached through, so the packets it drops or delays are the ones that carry that neighbor's traffic.
 
 ### Odd ones
 
@@ -87,7 +87,7 @@ Weight 10 each. About 28 percent of all stomps.
 | cpuoffline | Takes a CPU offline |
 | self | Kills brute-force or aborts it or launches a fork bomb |
 
-The self weapon is the only one that can hurt brute-force. No other weapon ever targets brute-force or a process it forked.
+The self weapon is the only one that can hurt brute-force. No other weapon ever targets brute-force or a process it forked. The cgroup weapon skips brute-force's own group and every group above it, so it can never throttle or freeze brute-force itself. The pids weapon and the fork bomb put their children in a cgroup beside the pod, so the pod's process cap never stops brute-force forking the next stomp.
 
 ### Load
 
