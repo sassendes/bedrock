@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: verifier
-          image: ghcr.io/sassendes/bedrock-failover:0.7@sha256:a0be78fb117cbfccc338557de0d925bdbe96acdc544858cbb3e9e4c4e6f4a16d
+          image: ghcr.io/sassendes/bedrock-failover:0.8@sha256:d3073d71511de40c928953470b1c898efc9fb139f7e2fec06cf56c276c54109a
           command: ["/verifier"]
           args: ["-ca-dir=/etc/bedrock/db-ca"]
           env:
