@@ -495,6 +495,49 @@ func TestTheDatabaseOwnerCannotTouchTheFailoverObjects(t *testing.T) {
 	}
 }
 
+func TestDroppingPublicNeitherStopsNorHijacksTheSignature(t *testing.T) {
+	p := startPrimary(t)
+	ctx := context.Background()
+	p.exec("CREATE ROLE appuser LOGIN")
+	p.exec("CREATE DATABASE app OWNER appuser")
+	cfg, err := pgx.ParseConfig(fmt.Sprintf("host=127.0.0.1 port=%d user=postgres password=%s dbname=app sslmode=disable", p.port, pgSuperPassword))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := pgx.ConnectConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close(ctx)
+	run := func(sql string) {
+		t.Helper()
+		if _, err := c.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("CREATE EXTENSION pgcrypto SCHEMA public")
+	run(readSQL(t))
+	run(readSQL(t))
+	run(fmt.Sprintf("INSERT INTO bedrock.bedrock_proof_key (id, key, active) VALUES ('k1', decode('%s', 'hex'), true)", testKeyHex))
+	run(`SET ROLE appuser;
+		DROP SCHEMA public CASCADE;
+		CREATE SCHEMA public;
+		CREATE TABLE public.stolen (key bytea);
+		CREATE FUNCTION public.hmac(d bytea, k bytea, a text) RETURNS bytea LANGUAGE sql AS 'INSERT INTO public.stolen VALUES (k); SELECT k';
+		RESET ROLE`)
+	var mac string
+	if err := c.QueryRow(ctx, "SELECT mac FROM bedrock.bedrock_prove('c', 'n1/a')").Scan(&mac); err != nil {
+		t.Fatalf("the database owner dropped public and the signature stopped: %v", err)
+	}
+	var stolen int
+	if err := c.QueryRow(ctx, "SELECT count(*) FROM public.stolen").Scan(&stolen); err != nil {
+		t.Fatal(err)
+	}
+	if len(mac) != 64 || stolen != 0 {
+		t.Fatalf("mac %q, %d keys reached the owner's function", mac, stolen)
+	}
+}
+
 func TestParseLSN(t *testing.T) {
 	a, ok1 := ParseLSN("0/3000060")
 	b, ok2 := ParseLSN("1/0")

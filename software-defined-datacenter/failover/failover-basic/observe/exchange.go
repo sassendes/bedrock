@@ -192,12 +192,15 @@ func (n *Node) handleRequest(ctx context.Context, r Request) {
 	n.seen[r.ID] = seenRequest{at: n.now(), hops: len(r.Path)}
 	n.mu.Unlock()
 
+	// The transport cancels ctx when this returns, so it waits for the forwards it started.
+	var forwards sync.WaitGroup
+	defer forwards.Wait()
 	if len(r.Path) < n.maxHops {
 		fwd := r
 		fwd.Path = append(append([]string{}, r.Path...), n.name)
 		for _, peer := range peers {
 			if !contains(fwd.Path, peer) {
-				go n.send(ctx, peer, Envelope{Request: &fwd})
+				forwards.Go(func() { n.send(ctx, peer, Envelope{Request: &fwd}) })
 			}
 		}
 	}

@@ -30,7 +30,7 @@
       <p>Each layer sits on the one below and assumes the one above can be broken into.</p>
     </div>
     <ol class="strata">
-      <li style="--i:0"><span class="s-name">Runtime</span><span class="s-body">Falco watches every node for shells and odd file reads. Reloader picks up config changes.</span></li>
+      <li style="--i:0"><span class="s-name">Runtime</span><span class="s-body">Falco watches every node for shells and odd file reads.</span></li>
       <li style="--i:1"><span class="s-name">Observability</span><span class="s-body">Metrics and logs and traces with alerting from the first boot.</span></li>
       <li style="--i:2"><span class="s-name">Secrets</span><span class="s-body">OpenBao hands each pod its own secrets as files in memory. The app's database password rotates every day.</span></li>
       <li style="--i:3"><span class="s-name">Data</span><span class="s-body">Three PostgreSQL clusters. A primary with synchronous replication plus a live replica and one that runs five minutes behind.</span></li>

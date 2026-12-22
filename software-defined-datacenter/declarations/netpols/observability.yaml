@@ -322,13 +322,6 @@ specs:
     - ports:
       - port: '3200'
         protocol: TCP
-  - toEndpoints:
-    - matchLabels:
-        app: influxdb
-    toPorts:
-    - ports:
-      - port: '8181'
-        protocol: TCP
 - description: loki
   endpointSelector:
     matchLabels:
@@ -512,35 +505,6 @@ specs:
     - ports:
       - port: '3900'
         protocol: TCP
-- description: influxdb
-  endpointSelector:
-    matchLabels:
-      app: influxdb
-  ingress:
-  - fromEntities:
-    - host
-    toPorts:
-    - ports:
-      - port: '8181'
-        protocol: TCP
-  - fromEndpoints:
-    - matchLabels:
-        app: grafana
-    toPorts:
-    - ports:
-      - port: '8181'
-        protocol: TCP
-  - fromEndpoints:
-    - matchLabels:
-        app: blackbox-exporter
-    toPorts:
-    - ports:
-      - port: '8181'
-        protocol: TCP
-      rules:
-        http:
-        - method: GET
-          path: /health
 - description: opencost
   endpointSelector:
     matchLabels:
@@ -646,22 +610,19 @@ specs:
         protocol: TCP
   - toEndpoints:
     - matchLabels:
-        app: influxdb
-    toPorts:
-    - ports:
-      - port: '8181'
-        protocol: TCP
-      rules:
-        http:
-        - method: GET
-          path: /health
-  - toEndpoints:
-    - matchLabels:
         k8s:io.kubernetes.pod.namespace: garage
         app: garage
     toPorts:
     - ports:
       - port: '3903'
+        protocol: TCP
+  - toEndpoints:
+    - matchLabels:
+        k8s:io.kubernetes.pod.namespace: openbao
+        app: openbao
+    toPorts:
+    - ports:
+      - port: '8200'
         protocol: TCP
   - toEndpoints:
     - matchLabels:

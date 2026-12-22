@@ -25,7 +25,6 @@
     - ansible.builtin.import_tasks: databases.yml
     - ansible.builtin.import_tasks: event-buses.yml
     - ansible.builtin.import_tasks: observability.yml
-    - ansible.builtin.import_tasks: reloader.yml
     - ansible.builtin.import_tasks: service-accounts.yml
     - ansible.builtin.import_tasks: dashboards.yml
     - ansible.builtin.import_tasks: failover.yml

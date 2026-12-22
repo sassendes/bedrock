@@ -128,16 +128,6 @@ metadata:
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: reloader
-  labels:
-    bedrockctl.com/role: reloader
-    bedrockctl.com/host-limited: "true"
-    pod-security.kubernetes.io/enforce: restricted
-    pod-security.kubernetes.io/warn: restricted
----
-apiVersion: v1
-kind: Namespace
-metadata:
   name: database
   labels:
     bedrockctl.com/role: database
@@ -227,13 +217,6 @@ kind: ServiceAccount
 metadata:
   name: default
   namespace: kafka
-automountServiceAccountToken: false
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: default
-  namespace: reloader
 automountServiceAccountToken: false
 ---
 apiVersion: v1

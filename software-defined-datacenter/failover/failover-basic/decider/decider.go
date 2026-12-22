@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/observe"
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/store"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -37,6 +35,7 @@ type Config struct {
 	ClockOffset        time.Duration
 	PerNode            int
 	RoundStale         time.Duration
+	DarkAfter          time.Duration
 }
 
 func DefaultConfig() Config {
@@ -52,6 +51,7 @@ func DefaultConfig() Config {
 		ClockOffset:        5 * time.Second,
 		PerNode:            2,
 		RoundStale:         15 * time.Second,
+		DarkAfter:          time.Minute,
 	}
 }
 
@@ -158,8 +158,18 @@ func (d *Decider) Tick(ctx context.Context) error {
 				d.log.Error("advance claim", "target", c.Target, "step", c.Step, "err", err)
 				pages.Add(map[string]string{"target": c.Target, "reason": "step " + string(c.Step) + " failed: " + err.Error()})
 			}
+		case store.ClaimClosed:
+			if c.Step == store.StepClaimed && c.Timeouts > 0 && now.Sub(c.StepAt) < d.cfg.ClaimTimeout {
+				pages.Add(map[string]string{"target": c.Target, "reason": timedOut(c)})
+			}
 		case store.ClaimHalted:
 			pages.Add(map[string]string{"target": c.Target, "reason": "halted at " + string(c.Step) + ": " + c.Reason})
+		}
+	}
+
+	for _, c := range claims {
+		if c.Unhealthy != "" {
+			d.recheck(ctx, c, round, pages)
 		}
 	}
 
@@ -172,7 +182,7 @@ func (d *Decider) Tick(ctx context.Context) error {
 		pages.Add(map[string]string{"target": p.Cluster, "reason": p.Reason})
 	}
 
-	observerNodes, err := d.observerNodes(ctx)
+	observerNodes, err := act.ObserverNodes(ctx, d.kube, d.cfg.ObserverNamespace, d.cfg.ObserverSelector, now, d.cfg.DarkAfter)
 	if err != nil {
 		return err
 	}
@@ -180,7 +190,11 @@ func (d *Decider) Tick(ctx context.Context) error {
 	var inputs []decide.Input
 	families := map[string]discovery.Family{}
 	bare := metrics.NewSet()
-	defer func() { d.metrics.Replace("bedrock_failover_no_live_replica", bare) }()
+	watched := metrics.NewSet()
+	defer func() {
+		d.metrics.Replace("bedrock_failover_no_live_replica", bare)
+		d.metrics.Replace("bedrock_failover_watched", watched)
+	}()
 	for _, f := range disc.Families {
 		key := f.Primary.Key()
 		obj, err := d.actor.Get(ctx, key)
@@ -197,6 +211,10 @@ func (d *Decider) Tick(ctx context.Context) error {
 				pages.Add(map[string]string{"target": key, "reason": "fenced with no failover that owns the fence, nothing watches it: a human must look"})
 			}
 			continue
+		}
+		watched.Add(map[string]string{"cluster_namespace": f.Primary.Namespace})
+		for _, m := range append(append([]discovery.Member{}, f.Live...), f.Delayed...) {
+			watched.Add(map[string]string{"cluster_namespace": m.Namespace})
 		}
 		if _, ok := candidate(f); !ok {
 			bare.Add(map[string]string{"target": key})
@@ -300,26 +318,6 @@ func (d *Decider) nodeObservations(target string, ballots []store.Ballots, round
 	return out
 }
 
-func (d *Decider) observerNodes(ctx context.Context) ([]string, error) {
-	pods, err := d.kube.CoreV1().Pods(d.cfg.ObserverNamespace).List(ctx, metav1.ListOptions{LabelSelector: d.cfg.ObserverSelector})
-	if err != nil {
-		return nil, err
-	}
-	set := map[string]bool{}
-	for _, p := range pods.Items {
-		if p.Spec.NodeName == "" || p.DeletionTimestamp != nil || p.Status.Phase != corev1.PodRunning {
-			continue
-		}
-		set[p.Spec.NodeName] = true
-	}
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out, nil
-}
-
 // primaryNode is "" only when there is no primary pod to exclude. Any other error is returned: voting
 // without knowing the primary's node would let its own node's observers vote on it.
 func (d *Decider) primaryNode(ctx context.Context, m discovery.Member) (string, error) {
@@ -343,6 +341,45 @@ func (d *Decider) currentPrimary(ctx context.Context, target string) (string, er
 	}
 	cur, _, _ := unstructured.NestedString(obj.Object, "status", "currentPrimary")
 	return cur, nil
+}
+
+func timedOut(c *store.Claim) string {
+	return fmt.Sprintf("%d claim(s) timed out with no approval, nothing was fenced, trying again", c.Timeouts)
+}
+
+// promoted does not wait for the candidate's standbys to be rebuilt. A valid up is a signature made after a
+// committed write outside recovery, so it proves the new primary takes writes.
+func (d *Decider) promoted(ctx context.Context, c *store.Claim, round *store.Round) (bool, string, error) {
+	if ok, _, err := d.actor.Promoted(ctx, c.Candidate); err != nil || ok {
+		return ok, "", err
+	}
+	ok, reason, err := d.actor.PrimaryUp(ctx, c.Candidate)
+	if err != nil || !ok {
+		return false, reason, err
+	}
+	if round == nil || d.round.at.IsZero() || d.now().Sub(d.round.at) > d.cfg.RoundStale || len(round.ValidUps[c.Candidate]) == 0 {
+		return false, "no signed write from " + c.Candidate + " yet", nil
+	}
+	return true, "", nil
+}
+
+// recheck keeps the page of a promotion that was not healthy in time until the new primary takes writes.
+func (d *Decider) recheck(ctx context.Context, c *store.Claim, round *store.Round, pages *metrics.Set) {
+	ok, reason, err := d.promoted(ctx, c, round)
+	if ok && err == nil {
+		if !d.leader() {
+			return
+		}
+		c.Unhealthy = ""
+		if err = d.store.Save(ctx, c); err == nil {
+			return
+		}
+		c.Unhealthy = "healthy again"
+	}
+	if err != nil {
+		reason = err.Error()
+	}
+	pages.Add(map[string]string{"target": c.Target, "reason": "promotion of " + c.Candidate + " not healthy: " + reason})
 }
 
 func ran(c *store.Claim) bool { return c.Step != store.StepClaimed }
@@ -431,10 +468,14 @@ func (d *Decider) claim(ctx context.Context, f discovery.Family, prev *store.Cla
 	if prev != nil {
 		epoch = prev.Epoch + 1
 	}
+	timeouts := 0
+	if prev != nil && prev.Step == store.StepClaimed && now.Sub(prev.StepAt) < d.cfg.ClaimTimeout {
+		timeouts = prev.Timeouts
+	}
 	c := &store.Claim{
 		Target: target, Epoch: epoch, State: store.ClaimOpen, Step: store.StepClaimed, Decider: d.cfg.Identity, Instance: f.Primary.CurrentPrimary,
 		Candidate: cand.Key(), Followers: followers, Nodes: nodes, StartedAt: now, StepAt: now,
-		Times: map[string]string{},
+		Times: map[string]string{}, Timeouts: timeouts,
 	}
 	if !d.leader() {
 		return errors.New("lost the lease before claiming")
@@ -451,9 +492,19 @@ func (d *Decider) move(ctx context.Context, c *store.Claim, to store.Step) error
 	c.Times[string(c.Step)+"→"+string(to)] = now.Sub(c.StepAt).Round(time.Millisecond).String()
 	c.Step, c.StepAt = to, now
 	if to == store.StepFlipped {
+		c.Times["clients"] = now.Sub(c.StartedAt).Round(time.Millisecond).String()
+	}
+	if to == store.StepRepointed {
 		c.State = store.ClaimClosed
 		c.Times["total"] = now.Sub(c.StartedAt).Round(time.Millisecond).String()
 	}
+	return d.store.Save(ctx, c)
+}
+
+// stop closes a run that never fenced. Nothing was touched, so the next one may open as soon as the rule allows.
+func (d *Decider) stop(ctx context.Context, c *store.Claim, reason string, timeouts int) error {
+	c.State, c.Reason, c.StepAt, c.Timeouts = store.ClaimClosed, reason, d.now(), timeouts
+	d.log.Warn("claim closed before the fence", "target", c.Target, "epoch", c.Epoch, "reason", reason)
 	return d.store.Save(ctx, c)
 }
 
@@ -470,34 +521,27 @@ func (d *Decider) advance(ctx context.Context, c *store.Claim, ballots []store.B
 		return nil
 	}
 	now := d.now()
-	if c.Step == store.StepClaimed || c.Step == store.StepFencing {
-		if now.Sub(c.StartedAt) > d.cfg.ClaimTimeout {
-			return d.halt(ctx, c, "claim timed out before the fence was verified")
-		}
-	}
 	switch c.Step {
 	case store.StepClaimed:
+		if now.Sub(c.StartedAt) > d.cfg.ClaimTimeout {
+			return d.stop(ctx, c, "timed out with no approval", c.Timeouts+1)
+		}
+		if c.Timeouts > 0 {
+			pages.Add(map[string]string{"target": c.Target, "reason": timedOut(c)})
+		}
 		if approval.Epoch == c.Epoch && approval.State == store.ApprovalRevoked {
-			c.State, c.Reason = store.ClaimClosed, "the verifier revoked the approval: the database proved it is alive"
-			d.log.Warn("claim revoked", "target", c.Target)
-			return d.store.Save(ctx, c)
+			return d.stop(ctx, c, "the verifier revoked the approval: the database proved it is alive", 0)
 		}
 		if len(halted) > 0 {
-			c.State, c.Reason = store.ClaimClosed, "the checker saw the database up while the normal path was down: "+strings.Join(halted, ", ")
-			d.log.Warn("claim stopped by the checker", "target", c.Target, "checker", halted)
-			return d.store.Save(ctx, c)
+			return d.stop(ctx, c, "the checker saw the database up while the normal path was down: "+strings.Join(halted, ", "), 0)
 		}
 		if cur, err := d.currentPrimary(ctx, c.Target); err != nil {
 			return err
 		} else if cur != c.Instance {
-			c.State, c.Reason = store.ClaimClosed, "cnpg moved the primary from "+c.Instance+" to "+cur+", nothing to fence"
-			d.log.Warn("claim closed, the primary changed", "target", c.Target, "from", c.Instance, "to", cur)
-			return d.store.Save(ctx, c)
+			return d.stop(ctx, c, "cnpg moved the primary from "+c.Instance+" to "+cur+", nothing to fence", 0)
 		}
 		if up := d.freshUp(c.Target, ballots, round, d.now()); up != "" {
-			c.State, c.Reason = store.ClaimClosed, "vetoed before the fence: fresh up from "+up
-			d.log.Warn("claim vetoed", "target", c.Target, "by", up)
-			return d.store.Save(ctx, c)
+			return d.stop(ctx, c, "vetoed before the fence: fresh up from "+up, 0)
 		}
 		if approval.Epoch != c.Epoch || approval.State != store.ApprovalValid {
 			pages.Add(map[string]string{"target": c.Target, "reason": "waiting for the verifier's approval"})
@@ -527,6 +571,17 @@ func (d *Decider) advance(ctx context.Context, c *store.Claim, ballots []store.B
 			return err
 		}
 		c.Nodes = union(c.Nodes, nodes)
+		can, came, reason, err := d.actor.CanFence(ctx, c.Nodes, c.StartedAt.Add(-d.cfg.ClockOffset))
+		if err != nil {
+			return err
+		}
+		if came {
+			return d.stop(ctx, c, reason+", nothing was fenced", 0)
+		}
+		if !can {
+			pages.Add(map[string]string{"target": c.Target, "reason": "approved but the fence could not finish: " + reason})
+			return nil
+		}
 		// The step is saved before the cluster is touched: once a fence annotation can exist, no path
 		// above can close the claim and leave the cluster fenced with nothing watching it.
 		return d.move(ctx, c, store.StepFencing)
@@ -565,7 +620,7 @@ func (d *Decider) advance(ctx context.Context, c *store.Claim, ballots []store.B
 		return d.move(ctx, c, store.StepPromoting)
 
 	case store.StepPromoting:
-		ok, reason, err := d.actor.Promoted(ctx, c.Candidate)
+		ok, reason, err := d.promoted(ctx, c, round)
 		if err != nil {
 			return err
 		}
@@ -574,31 +629,51 @@ func (d *Decider) advance(ctx context.Context, c *store.Claim, ballots []store.B
 				return nil
 			}
 			c.Notes = append(c.Notes, "promotion not healthy after "+d.cfg.PromoteTimeout.String()+": "+reason+"; flipping anyway, the old primary is fenced")
-			pages.Add(map[string]string{"target": c.Target, "reason": "promotion of " + c.Candidate + " not healthy: " + reason})
+			c.Unhealthy = reason
 		}
 		return d.move(ctx, c, store.StepPromoted)
 
 	case store.StepPromoted:
-		for _, f := range c.Followers {
-			ok, msg, err := d.actor.Repoint(ctx, f, c.Candidate, c.Epoch)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				pages.Add(map[string]string{"target": f, "reason": msg})
-			}
-			c.Notes = append(c.Notes, msg)
-		}
-		return d.move(ctx, c, store.StepRepointed)
-
-	case store.StepRepointed:
 		flipped, err := d.actor.Flip(ctx, c.Target, c.Candidate, c.Epoch)
 		if err != nil {
 			return err
 		}
 		c.Notes = append(c.Notes, "flipped "+strings.Join(flipped, ", "))
-		d.log.Warn("failover done", "target", c.Target, "new", c.Candidate, "epoch", c.Epoch)
+		d.log.Warn("clients moved", "target", c.Target, "new", c.Candidate, "epoch", c.Epoch)
 		return d.move(ctx, c, store.StepFlipped)
+
+	case store.StepFlipped, store.StepRepointed:
+		// Up to 0.7 a run repointed before it flipped. One left open there still has to move the clients.
+		if c.Step == store.StepRepointed {
+			flipped, err := d.actor.Flip(ctx, c.Target, c.Candidate, c.Epoch)
+			if err != nil {
+				return err
+			}
+			c.Notes = append(c.Notes, "flipped "+strings.Join(flipped, ", "))
+		}
+		var notes []string
+		waiting := false
+		for _, f := range c.Followers {
+			ok, msg, err := d.actor.Repoint(ctx, f, c.Candidate, c.Epoch)
+			if apierrors.IsNotFound(err) {
+				ok, msg, err = true, f+" is gone, nothing to repoint", nil
+			}
+			if err != nil {
+				msg = "cannot repoint " + f + ", trying again: " + err.Error()
+			}
+			if err != nil || !ok {
+				waiting = true
+				pages.Add(map[string]string{"target": f, "reason": msg})
+				continue
+			}
+			notes = append(notes, msg)
+		}
+		if waiting {
+			return nil
+		}
+		c.Notes = append(c.Notes, notes...)
+		d.log.Warn("failover done", "target", c.Target, "new", c.Candidate, "epoch", c.Epoch)
+		return d.move(ctx, c, store.StepRepointed)
 	}
 	return d.halt(ctx, c, "unknown step "+string(c.Step))
 }

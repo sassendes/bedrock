@@ -22,7 +22,6 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
 | `kyverno` | Kyverno controllers | set by the upstream bundle | Allowed |
 | `prometheus-operator` | prometheus-operator | restricted | Allowed |
 | `falco` | Falco | privileged | Allowed |
-| `reloader` | Reloader | restricted | None |
 | `nats` | NATS JetStream, when enabled | restricted | Allowed |
 | `valkey` | Valkey and Sentinel, when enabled | restricted | Allowed |
 | `kafka` | Strimzi and Kafka, when enabled | restricted | Allowed |

@@ -109,6 +109,42 @@ func TestTerminatingPodIsNotAFence(t *testing.T) {
 	}
 }
 
+func TestOnlyADarkNodeExcusesATerminatingPod(t *testing.T) {
+	w := testenv.New()
+	ctx := context.Background()
+	a := New(w.Dyn, w.Kube, testConfig())
+	claimed := time.Now()
+	check := func(want bool, part, why string) {
+		t.Helper()
+		ok, reason, err := a.VerifyFence(ctx, "cluster-1/cluster-1", []string{"n1", "n2"}, claimed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ok != want || !strings.Contains(reason, part) {
+			t.Fatalf("%s: %v %q", why, ok, reason)
+		}
+	}
+	w.SetNodeReady("n1", false, claimed)
+	if err := w.Kube.CoreV1().Pods("cluster-1").Delete(ctx, "cluster-1-2", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	check(false, "cluster-1-1", "a pod nobody deleted on a dark node")
+	p, _ := w.Kube.CoreV1().Pods("cluster-1").Get(ctx, "cluster-1-1", metav1.GetOptions{})
+	if err := a.Fence(ctx, "cluster-1/cluster-1", 1); err != nil {
+		t.Fatal(err)
+	}
+	now := metav1.Now()
+	p.DeletionTimestamp, p.ResourceVersion = &now, ""
+	if _, err := w.Kube.CoreV1().Pods("cluster-1").Create(ctx, p, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, "", "a deleted pod on a dark node")
+	w.SetNodeStatus("n1", corev1.ConditionFalse, claimed)
+	check(false, "still reporting", "a node whose kubelet still answers")
+	w.SetNodeReady("n1", true, claimed.Add(time.Minute))
+	check(false, "became Ready again", "a node that came back after the claim")
+}
+
 func TestPromotedNeedsHealthy(t *testing.T) {
 	w := testenv.New()
 	a := New(w.Dyn, w.Kube, testConfig())

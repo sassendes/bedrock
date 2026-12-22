@@ -35,7 +35,7 @@ Some workloads get their budgets from their operator instead of from the reposit
 
 ## Workloads with no budget
 
-Tempo, Grafana, OpenCost and Reloader run a single pod, so a budget would block every drain. They lose nothing important while they restart. The DaemonSets, Alloy, node-exporter and Falco, are not evicted by a drain.
+Tempo, Grafana and OpenCost run a single pod, so a budget would block every drain. They lose nothing important while they restart. The DaemonSets, Alloy, node-exporter and Falco, are not evicted by a drain.
 
 ## Check a budget
 

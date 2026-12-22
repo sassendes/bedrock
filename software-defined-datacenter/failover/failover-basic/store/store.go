@@ -139,6 +139,8 @@ type Claim struct {
 	Reason    string            `json:"reason"`
 	Times     map[string]string `json:"times"`
 	Notes     []string          `json:"notes"`
+	Timeouts  int               `json:"timeouts,omitempty"`
+	Unhealthy string            `json:"unhealthy,omitempty"`
 	version   string
 }
 

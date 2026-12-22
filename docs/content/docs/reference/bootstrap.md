@@ -18,11 +18,14 @@ description: "The files, variables and stages of the bootstrap and teardown play
 | `make rotate-openbao-seal` | Puts a new static seal key beside the old one, restarts every OpenBao pod, proves the new key alone unseals one pod and then removes the old key |
 | `make rotate-proof-key` | Rotates the failover controller's proof key with an overlap, no downtime |
 | `make rotate-grafana-password` | Sets a new Grafana admin password in Grafana, OpenBao and on the controller, no restart, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
+| `make remove-longhorn-key` | Removes the Longhorn encryption key from the controller, once the cluster is known to hold the same one, see [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}) |
 | `make add-replica REPLICA=<name>` | Adds a live replica behind the current primary, see [add a live replica]({{< relref "/docs/tasks/add-replica" >}}) |
 
 Set `INVENTORY=path/to/hosts.ini` to use another inventory file. The default `hosts.ini` is ignored by git; copy it from `hosts.example.ini`.
 
-The bootstrap refuses to run once a failover has happened, because it would turn the new primary back into a replica. Tagged runs, `--tags kyverno`, `longhorn`, `cnpg-operator`, `prometheus-operator` or `strimzi`, skip the database and still work, as described in [upgrade a component]({{< relref "/docs/tasks/upgrade-component" >}}).
+When the first server was rebuilt with an empty disk, the bootstrap stops before it writes anything on it. It would otherwise start a second cluster beside the one the other servers still run. Delete the old node with `kubectl delete node`, which also takes it out of etcd, then swap the two servers in `hosts.ini`: a server that still has its data goes in `server_init` and the rebuilt one in `server_join`.
+
+The bootstrap refuses to run once a failover has happened, because it would turn the new primary back into a replica. Tagged runs, `--tags kyverno`, `longhorn`, `cnpg-operator`, `prometheus-operator`, `strimzi` or `config`, skip the database and still work, as described in [upgrade a component]({{< relref "/docs/tasks/upgrade-component" >}}).
 
 ## Inventory groups
 
@@ -61,11 +64,11 @@ The bootstrap reads the node counts from these groups and hardcodes none of them
 | 6 | Kyverno, scaled to one admission replica per node, then its policies |
 | 7 | Longhorn, with its RBAC rewritten without wildcards |
 | 8 | CloudNativePG operator and prometheus-operator |
-| 9 | Longhorn encryption key and storage classes, then OpenBao: three pods on raft, with a static seal key made once, initialized with 5 recovery shares and a threshold of 3, each pod unsealing itself. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |
+| 9 | Longhorn encryption key and storage classes, then OpenBao: five pods on raft, with a static seal key made once, initialized with 5 recovery shares and a threshold of 3, each pod unsealing itself. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |
 | 10 | cluster-1, the failover functions and the proof key loaded into it, the observer password set from OpenBao, the `openbao` and `bedrock_app` roles handed to OpenBao's database engine, its first backup, then cluster-2 and cluster-3 |
 | 11 | Poolers, scheduled backups and disruption budgets |
 | 12 | Event buses, if enabled |
-| 13 | Loki, Alloy, Tempo, Prometheus and exporters, alerting, Grafana, OpenCost, Falco, Reloader, dashboards |
+| 13 | Loki, Alloy, Tempo, Prometheus and exporters, alerting, Grafana, OpenCost, Falco, dashboards |
 | 14 | Token automount turned off on every default service account |
 | 15 | The failover controller: its namespace, admission policies, proof key, then the workloads and their alerts |
 | 16 | Network policies, then a check that every namespace running pods has one |

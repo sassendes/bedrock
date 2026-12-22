@@ -1,6 +1,6 @@
 INVENTORY ?= software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini
 
-.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-openbao-cert rotate-openbao-seal rotate-grafana-password add-replica
+.PHONY: teardown deploy redeploy check check-allowlist rotate-proof-key rotate-openbao-cert rotate-openbao-seal rotate-grafana-password remove-longhorn-key add-replica
 teardown:
 	ansible-playbook -i $(INVENTORY) software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-teardown.yml
 
@@ -20,5 +20,7 @@ rotate-openbao-seal:
 	ansible-playbook software-defined-datacenter/lifecycle/kubernetes/rotations/openbao/rotate-openbao-seal.yml
 rotate-grafana-password:
 	ansible-playbook software-defined-datacenter/lifecycle/kubernetes/rotations/grafana/rotate-grafana-password.yml
+remove-longhorn-key:
+	ansible-playbook software-defined-datacenter/lifecycle/kubernetes/rotations/longhorn/remove-longhorn-key.yml
 add-replica:
 	ansible-playbook software-defined-datacenter/lifecycle/kubernetes/database/add-live-replica.yml -e replica=$(REPLICA)

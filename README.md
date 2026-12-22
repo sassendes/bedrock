@@ -49,10 +49,10 @@ Every Bedrock cluster runs on RKE2 with its full set of platform services built 
 | Block storage | Longhorn, every volume encrypted with LUKS |
 | Object storage | Garage, encrypted at rest |
 | Databases | CloudNativePG: primary with synchronous replication, live replica, delayed replica, poolers, WAL and base backups to Garage |
-| Secrets | OpenBao: three pods on Raft, initialized and unsealed by bootstrap. Every certificate bedrock makes comes from its own PKI. Pods receive secrets as in-memory files through the Secrets Store CSI driver. Application database password rotates daily |
-| Observability | Prometheus, Alertmanager, Loki, Tempo, Alloy, Grafana, InfluxDB, OpenCost, blackbox |
+| Secrets | OpenBao: five pods on Raft, initialized and unsealed by bootstrap. Every certificate bedrock makes comes from its own PKI. Pods receive secrets as in-memory files through the Secrets Store CSI driver. Application database password rotates daily |
+| Observability | Prometheus, Alertmanager, Loki, Tempo, Alloy, Grafana, OpenCost, blackbox |
 | Failover | Bedrock's own PostgreSQL failover. failover-basic is model checked with TLA+ and tested live: 57 seconds, 0 bytes lost |
-| Runtime | Falco, Reloader |
+| Runtime | Falco |
 | Event buses (optional) | NATS JetStream, Valkey with Sentinel behind HAProxy, Kafka on Strimzi |
 
 ## Security posture
@@ -114,15 +114,15 @@ software-defined-datacenter/            the datacenter bedrock deploys
       dependencies/                     controller setup
     edge/                               the edge boxes: hardening first, the rest of the edge next
   declarations/                         every Kubernetes manifest the bootstrap applies
-    platform/                           reloader, namespaces, priority classes
+    platform/                           namespaces, priority classes
     netpols/                            Cilium network policies, one file per namespace plus the cluster-wide default deny
     kyverno/                            admission policies
     database/                           CloudNativePG clusters, poolers, postgres-rw, backups, the add-replica templates
     failover/                           the failover controller's manifests: deployment, admission, network policy, alerts
     storage/                            Garage, bucket initialisation, Longhorn settings
-    observability/                      metrics, logs, traces, dashboards, alerting, falco, influxdb
+    observability/                      metrics, logs, traces, dashboards, alerting, falco
     event-buses/                        NATS, Valkey, Kafka
-    openbao/                            OpenBao, three pods on raft
+    openbao/                            OpenBao, five pods on raft
     secrets-store/                      the Secrets Store CSI driver and the OpenBao provider
     secrets/                            the Longhorn encryption settings, the key itself is made by the bootstrap
   failover/
@@ -140,7 +140,7 @@ Makefile                                deploy, teardown, add-replica, rotate-pr
 
 ### Requirements
 
-- At least 3 virtual machines.
+- At least 5 virtual machines.
 - 4 vCPU, 12 GB RAM and 200 GB disk per machine.
 - Additional RAM when using event buses.
 - SSH key access.

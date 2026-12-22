@@ -56,6 +56,7 @@
     test -n "$pw"
     {
       cat "{{ failover_sql }}"
+      echo "SET log_statement = 'none'; SET log_min_error_statement = 'panic';"
       printf "ALTER ROLE bedrock_observer PASSWORD '%s';\n" "$pw"
       for f in "{{ failover_dir }}"/proof-keys/*; do
         printf "INSERT INTO bedrock.bedrock_proof_key (id, key, active) VALUES ('%s', decode('%s', 'hex'), true) ON CONFLICT (id) DO NOTHING;\n" "$(basename "$f")" "$(tr -d '[:space:]' < "$f")"
@@ -116,7 +117,7 @@
   ansible.builtin.shell: |
     set -eu
     bao() { printf '%s\n' "$BAO_ROOT" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c 'read -r BAO_TOKEN; export BAO_TOKEN; bao "$@"' bao "$@"; }
-    if ! bao read -format=json database/config/cluster-1 >/dev/null 2>&1; then
+    if ! bao kv get -mount=apps bedrock/database-root >/dev/null 2>&1; then
       hosts=""
       for ns in $(kubectl get ns -l bedrockctl.com/database=true -o jsonpath='{.items[*].metadata.name}'); do
         hosts="${hosts:+$hosts,}${ns}-rw.${ns}.svc:5432"
@@ -124,7 +125,7 @@
       url="postgresql://${CRED}@${hosts}/postgres?sslmode=verify-full&sslrootcert=/etc/bedrock/db-ca/ca.crt&target_session_attrs=read-write&connect_timeout=5"
       pw=$(LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom | head -c 40)
       primary=$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')
-      printf "ALTER ROLE openbao PASSWORD '%s';\n" "$pw" | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres
+      printf "SET log_statement = 'none'; SET log_min_error_statement = 'panic';\nALTER ROLE openbao PASSWORD '%s';\n" "$pw" | kubectl exec -i -n cluster-1 "$primary" -c postgres -- psql -v ON_ERROR_STOP=1 -q -d postgres
       printf '%s\n%s\n%s\n' "$BAO_ROOT" "$pw" "$url" | kubectl -n openbao exec -i openbao-0 -c openbao -- sh -c "$BAO_SCRIPT"
     fi
     bao read -format=json database/static-roles/bedrock-app >/dev/null 2>&1 || bao write database/static-roles/bedrock-app db_name=cluster-1 username=bedrock_app rotation_period=24h >/dev/null
@@ -140,6 +141,7 @@
       export BAO_TOKEN
       bao write database/config/cluster-1 plugin_name=postgresql-database-plugin allowed_roles=bedrock-app username=openbao password="$pw" password_authentication=scram-sha-256 connection_url="$url" >/dev/null
       bao write -force database/rotate-root/cluster-1 >/dev/null
+      bao kv put -mount=apps bedrock/database-root rotated=yes >/dev/null
   register: bao_db
   until: bao_db.rc == 0
   retries: 10

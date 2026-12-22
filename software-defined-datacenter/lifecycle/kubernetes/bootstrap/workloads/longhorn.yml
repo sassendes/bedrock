@@ -45,6 +45,17 @@
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
+- name: Remove the Longhorn support bundle account, it is cluster-admin
+  tags: [longhorn]
+  ansible.builtin.shell: |
+    set -eu
+    kubectl delete clusterrolebinding longhorn-support-bundle --ignore-not-found
+    kubectl -n longhorn-system delete serviceaccount longhorn-support-bundle --ignore-not-found
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: lh_support
+  changed_when: "'deleted' in lh_support.stdout"
+
 - name: Wait for longhorn-driver-deployer Available
   tags: [longhorn]
   kubernetes.core.k8s_info:
@@ -78,16 +89,8 @@
   register: longhorn_crypto
   no_log: true
 
-- name: Keep the cluster's Longhorn key on the controller so a running tenant never gets a new one
-  when: longhorn_crypto.resources | length > 0
-  ansible.builtin.copy:
-    dest: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
-    content: "{{ longhorn_crypto.resources[0].data.CRYPTO_KEY_VALUE | b64decode }}"
-    mode: "0600"
-    force: false
-  no_log: true
-
-- name: Make the Longhorn encryption key once, kept on the controller only
+- name: Make the Longhorn encryption key once, only when neither the cluster nor the controller has one
+  when: longhorn_crypto.resources | length == 0
   ansible.builtin.copy:
     dest: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
     content: "{{ lookup('ansible.builtin.password', '/dev/null', length=64, chars=['ascii_letters', 'digits']) }}"
@@ -95,13 +98,17 @@
     force: false
   no_log: true
 
-- name: Apply the Longhorn encryption key
+- name: Apply the Longhorn encryption key, a key already in the cluster stays
+  vars:
+    longhorn_key: >-
+      {{ (longhorn_crypto.resources[0].data.CRYPTO_KEY_VALUE | b64decode) if longhorn_crypto.resources | length > 0
+         else lookup('file', lookup('env', 'HOME') + '/.bedrock/longhorn-crypto-key') }}
   kubernetes.core.k8s:
     kubeconfig: "{{ kubeconfig }}"
     state: present
     definition: >-
       {{ lookup('file', declarations + '/secrets/longhorn-crypto.yaml') | from_yaml
-         | combine({'stringData': {'CRYPTO_KEY_VALUE': lookup('file', lookup('env', 'HOME') + '/.bedrock/longhorn-crypto-key')}}, recursive=True) }}
+         | combine({'stringData': {'CRYPTO_KEY_VALUE': longhorn_key}}, recursive=True) }}
   no_log: true
 
 - name: Apply the Longhorn storage classes

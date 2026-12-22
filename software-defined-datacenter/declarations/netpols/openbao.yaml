@@ -64,6 +64,19 @@ specs:
     egress:
       - toEntities:
           - kube-apiserver
+  - description: the blackbox exporter reads the certificate openbao serves
+    endpointSelector:
+      matchLabels:
+        app: openbao
+    ingress:
+      - fromEndpoints:
+          - matchLabels:
+              k8s:io.kubernetes.pod.namespace: observability
+              app: blackbox-exporter
+        toPorts:
+          - ports:
+              - port: "8200"
+                protocol: TCP
   - description: openbao manages the bedrock_app and openbao roles on whichever database cluster is the primary
     endpointSelector:
       matchLabels:

@@ -14,7 +14,7 @@ Files are in `software-defined-datacenter/declarations/kyverno/`.
 | `disallow-latest-tag` | Every container, init container and ephemeral container has an explicit tag that is not `latest` | `observability`, `node-agents` | Deny | Fail closed |
 | `require-resource-limits` | CPU and memory limits on containers and init containers | `observability`, `node-agents` | Deny | Fail closed |
 | `harden-run-as-nonroot` | Fills in `runAsNonRoot`, `seccompProfile`, `allowPrivilegeEscalation: false` and `drop: ALL` | `observability` | Mutate | Fail closed |
-| `registry-allowlist-strict` | Images come from an allowed publisher | `observability`, `node-agents`, `reloader` | Deny | Fail closed |
+| `registry-allowlist-strict` | Images come from an allowed publisher | `observability`, `node-agents` | Deny | Fail closed |
 | `registry-allowlist-data` | Images come from an allowed publisher | `garage`, `openbao`, `secrets-store`, `falco`, `nats`, `valkey`, `kafka`, `prometheus-operator`, `bedrock-failover` | Deny | Fail open |
 | `registry-allowlist-database` | Images come from an allowed publisher | Any namespace labelled `bedrockctl.com/database: "true"`, such as a replica added with `make add-replica` | Deny | Fail open |
 | `disallow-ephemeral-containers` | No ephemeral container is ever added to a pod, so `kubectl debug` is refused | all | Deny | Fail closed |
@@ -25,7 +25,7 @@ Files are in `software-defined-datacenter/declarations/kyverno/`.
 | Registry | Allowed |
 |---|---|
 | Docker Hub | `grafana/*`, `falcosecurity/*`, `nats`, `haproxy`, `valkey/valkey`, `dxflrs/garage`, `alpine/k8s` |
-| ghcr.io | `cloudnative-pg/*`, `opencost/*`, `stakater/reloader`, `sassendes/bedrock-failover` |
+| ghcr.io | `cloudnative-pg/*`, `opencost/*`, `sassendes/bedrock-failover` |
 | quay.io | `prometheus/*`, `prometheus-operator/*`, `strimzi/*`, `kiwigrid/k8s-sidecar`, `openbao/openbao`, `openbao/openbao-csi-provider` |
 | registry.k8s.io | `kube-state-metrics/kube-state-metrics`, `csi-secrets-store/driver`, `sig-storage/csi-node-driver-registrar`, `sig-storage/livenessprobe` |
 

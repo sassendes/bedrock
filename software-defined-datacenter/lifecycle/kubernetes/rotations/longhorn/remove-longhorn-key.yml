@@ -1,0 +1,42 @@
+- name: Remove the Longhorn encryption key from the controller, the cluster keeps it
+  hosts: localhost
+  become: false
+  gather_facts: false
+  vars:
+    kubeconfig: "{{ lookup('env', 'HOME') }}/.bedrock/kubeconfig"
+    key_file: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
+  tasks:
+    - name: Look for the key on the controller
+      ansible.builtin.stat:
+        path: "{{ key_file }}"
+      register: on_controller
+
+    - name: Nothing to do without the file
+      when: not on_controller.stat.exists
+      ansible.builtin.meta: end_play
+
+    - name: Read the key in the cluster
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ kubeconfig }}"
+        kind: Secret
+        namespace: longhorn-system
+        name: longhorn-crypto
+      register: in_cluster
+      no_log: true
+
+    - name: Refuse when the cluster holds no key
+      when: in_cluster.resources | length == 0
+      ansible.builtin.fail:
+        msg: "the longhorn-crypto Secret does not exist, so {{ key_file }} may be the only copy. Nothing was removed"
+
+    - name: Refuse when the cluster holds another key
+      when: >-
+        lookup('file', key_file) | trim
+        != in_cluster.resources[0].data.CRYPTO_KEY_VALUE | b64decode | trim
+      ansible.builtin.fail:
+        msg: "{{ key_file }} is not the key in the longhorn-crypto Secret. Nothing was removed"
+
+    - name: Remove it from the controller
+      ansible.builtin.file:
+        path: "{{ key_file }}"
+        state: absent

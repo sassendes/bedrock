@@ -16,7 +16,6 @@ import (
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/judge"
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/observe"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -31,21 +30,23 @@ type Config struct {
 	ManagerPath   string
 	Container     string
 	Roots         func() *x509.CertPool
+	DarkAfter     time.Duration
 }
 
 func DefaultConfig() Config {
-	return Config{MaxLag: 10 * time.Second, ManagerScheme: "https", ManagerPort: 8000, ManagerPath: "/readyz", Container: "postgres"}
+	return Config{MaxLag: 10 * time.Second, ManagerScheme: "https", ManagerPort: 8000, ManagerPath: "/readyz", Container: "postgres", DarkAfter: time.Minute}
 }
 
 type Gatherer struct {
 	kube     kubernetes.Interface
 	actor    *act.Actor
 	cfg      Config
+	now      func() time.Time
 	receiver func(ctx context.Context, cfg observe.CheckConfig) observe.ReceiverState
 }
 
 func New(kube kubernetes.Interface, actor *act.Actor, cfg Config) *Gatherer {
-	return &Gatherer{kube: kube, actor: actor, cfg: cfg, receiver: observe.Receiver}
+	return &Gatherer{kube: kube, actor: actor, cfg: cfg, now: time.Now, receiver: observe.Receiver}
 }
 
 // Gather asks the four witnesses about the family's primary. Each one must answer to count:
@@ -139,7 +140,8 @@ func (g *Gatherer) manager(ctx context.Context, m discovery.Member) judge.Answer
 }
 
 // kubelet reads the container state the kubelet reported. It is only trusted while the node is Ready:
-// a node that stopped reporting leaves stale state behind. The kubelet proxy is not used on purpose:
+// a node that stopped reporting leaves stale state behind. Once it has been dark for DarkAfter it counts as
+// dead, so a lost zone can be proven. The kubelet proxy is not used on purpose:
 // nodes/proxy get is enough to run commands in pods.
 func (g *Gatherer) kubelet(ctx context.Context, m discovery.Member) judge.Answer {
 	if m.CurrentPrimary == "" {
@@ -150,7 +152,16 @@ func (g *Gatherer) kubelet(ctx context.Context, m discovery.Member) judge.Answer
 		return judge.Silent
 	}
 	node, err := g.kube.CoreV1().Nodes().Get(ctx, p.Spec.NodeName, metav1.GetOptions{})
-	if err != nil || !nodeReady(node) {
+	if apierrors.IsNotFound(err) {
+		return judge.Dead
+	}
+	if err != nil {
+		return judge.Silent
+	}
+	if act.DarkFor(node, g.now(), g.cfg.DarkAfter) {
+		return judge.Dead
+	}
+	if state, _ := act.StateOf(node); state != act.NodeUp {
 		return judge.Silent
 	}
 	for _, c := range p.Status.ContainerStatuses {
@@ -165,15 +176,6 @@ func (g *Gatherer) kubelet(ctx context.Context, m discovery.Member) judge.Answer
 		}
 	}
 	return judge.Silent
-}
-
-func nodeReady(n *corev1.Node) bool {
-	for _, c := range n.Status.Conditions {
-		if c.Type == corev1.NodeReady {
-			return c.Status == corev1.ConditionTrue
-		}
-	}
-	return false
 }
 
 // api is what the operator last recorded: an instance whose status call failed is written as not primary.

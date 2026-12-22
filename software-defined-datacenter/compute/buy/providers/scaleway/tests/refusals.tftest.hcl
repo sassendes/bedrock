@@ -143,6 +143,90 @@ run "refuses_a_type_in_shortage" {
   expect_failures = [scaleway_instance_server.machine]
 }
 
+run "a_shortage_leaves_machines_already_bought_alone" {
+  command = plan
+
+  override_data {
+    target = data.scaleway_instance_server_type.chosen
+    values = {
+      cpu          = 64
+      ram          = 274877906944
+      availability = "shortage"
+    }
+  }
+
+  override_data {
+    target = data.scaleway_instance_servers.bought
+    values = {
+      servers = [for name, type in {
+        "control-plane-par1-1"    = "POP2-HC-4C-8G"
+        "control-plane-par1-2"    = "POP2-HC-4C-8G"
+        "control-plane-par2-1"    = "POP2-HC-4C-8G"
+        "control-plane-par2-2"    = "POP2-HC-4C-8G"
+        "control-plane-par3-1"    = "POP2-HC-4C-8G"
+        "platform-par1-1"         = "POP2-HC-4C-8G"
+        "platform-par1-2"         = "POP2-HC-4C-8G"
+        "platform-par2-1"         = "POP2-HC-4C-8G"
+        "platform-par2-2"         = "POP2-HC-4C-8G"
+        "platform-par3-1"         = "POP2-HC-4C-8G"
+        "observability-par1-1"    = "POP2-4C-16G"
+        "observability-par1-2"    = "POP2-4C-16G"
+        "observability-par2-1"    = "POP2-4C-16G"
+        "observability-par2-2"    = "POP2-4C-16G"
+        "observability-par3-1"    = "POP2-4C-16G"
+        "app-par1-1"              = "POP2-HC-8C-16G"
+        "app-par2-1"              = "POP2-HC-8C-16G"
+        "app-par3-1"              = "POP2-HC-8C-16G"
+        "edge-par1-1"             = "POP2-HC-8C-16G"
+        "edge-par2-1"             = "POP2-HC-8C-16G"
+        "edge-par3-1"             = "POP2-HC-8C-16G"
+        "db-cluster-1-par1-1"     = "POP2-8C-32G"
+        "db-cluster-1-par1-2"     = "POP2-8C-32G"
+        "db-cluster-1-par1-3"     = "POP2-8C-32G"
+        "db-cluster-2-par2-1"     = "POP2-8C-32G"
+        "db-cluster-2-par2-2"     = "POP2-8C-32G"
+        "db-cluster-2-par2-3"     = "POP2-8C-32G"
+        "db-cluster-3-par3-1"     = "POP2-8C-32G"
+        "db-cluster-3-par3-2"     = "POP2-8C-32G"
+        "dr-control-plane-ams1-1" = "POP2-HC-4C-8G"
+        "dr-cluster-1-ams1-1"     = "POP2-8C-32G"
+        "dr-cluster-1-ams1-2"     = "POP2-8C-32G"
+        "dr-cluster-2-ams2-1"     = "POP2-8C-32G"
+        "dr-cluster-2-ams2-2"     = "POP2-8C-32G"
+        "dr-edge-ams1-1"          = "POP2-HC-8C-16G"
+        "dr-edge-ams2-1"          = "POP2-HC-8C-16G"
+        "dr-pvc-streams-waw1-1"   = "POP2-HC-2C-4G"
+        "dr-pvc-streams-waw2-1"   = "POP2-HC-2C-4G"
+        "streams-edge-waw1-1"     = "POP2-HC-2C-4G"
+        "streams-edge-waw2-1"     = "POP2-HC-2C-4G"
+        } : {
+        name                             = name
+        type                             = type
+        boot_type                        = "local"
+        bootscript_id                    = ""
+        enable_dynamic_ip                = false
+        id                               = ""
+        image                            = ""
+        organization_id                  = ""
+        placement_group_id               = ""
+        placement_group_policy_respected = true
+        private_ips                      = []
+        project_id                       = ""
+        public_ips                       = []
+        security_group_id                = ""
+        state                            = "running"
+        tags                             = []
+        zone                             = ""
+      }]
+    }
+  }
+
+  assert {
+    condition     = length(scaleway_instance_server.machine) == 40
+    error_message = "A type out of stock should only stop machines that are not bought yet."
+  }
+}
+
 run "accepts_a_type_that_is_only_scarce" {
   command = plan
 

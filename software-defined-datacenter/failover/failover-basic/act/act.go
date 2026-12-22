@@ -238,23 +238,57 @@ func (a *Actor) Fence(ctx context.Context, key string, epoch int64) error {
 	return nil
 }
 
-// VerifyFence holds only when no instance pod object is left, terminating ones included, and every node that
-// ran an instance has been Ready without a break since before the claim. A pod object is removed only after
-// its kubelet confirms the containers stopped, unless it was force deleted while the node was away: a node
-// that dropped and came back may still run that pod, so any Ready transition after the claim fails the fence.
+// CanFence looks at the nodes before anything is touched, so a fence never starts that could not finish.
+// A dark node counts as dead. One that came back after the claim ends the run, the next one starts clean.
+func (a *Actor) CanFence(ctx context.Context, nodes []string, readySince time.Time) (can, cameBack bool, reason string, err error) {
+	for _, n := range nodes {
+		node, err := a.node(ctx, n)
+		if err != nil {
+			return false, false, "", err
+		}
+		switch state, since := StateOf(node); {
+		case state == NodeNotReady:
+			return false, false, fmt.Sprintf("node %s is %s", n, state), nil
+		case state == NodeUp && since.After(readySince):
+			return false, true, fmt.Sprintf("node %s became Ready again at %s, after the claim", n, since.UTC().Format(time.RFC3339)), nil
+		}
+	}
+	return true, false, "", nil
+}
+
+func (a *Actor) node(ctx context.Context, name string) (*corev1.Node, error) {
+	node, err := a.kube.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get node %s: %w", name, err)
+	}
+	return node, nil
+}
+
+// VerifyFence holds when no instance pod object is left, terminating ones included, except on a dark node,
+// which counts as dead: its pod is already marked for deletion, so its kubelet kills it if the node returns.
+// Every other node must have been Ready without a break since before the claim. A pod that was force deleted
+// while its node was away may still run there, so any Ready transition after the claim fails the fence.
 func (a *Actor) VerifyFence(ctx context.Context, key string, nodes []string, readySince time.Time) (bool, string, error) {
 	ns, name, err := splitKey(key)
 	if err != nil {
 		return false, "", err
 	}
+	dark := map[string]bool{}
 	for _, n := range nodes {
-		node, err := a.kube.CoreV1().Nodes().Get(ctx, n, metav1.GetOptions{})
+		node, err := a.node(ctx, n)
 		if err != nil {
-			return false, "", fmt.Errorf("get node %s: %w", n, err)
+			return false, "", err
 		}
-		ready, since := nodeReady(node)
-		if !ready {
-			return false, fmt.Sprintf("node %s is not Ready, 0 pods from the API would prove nothing", n), nil
+		state, since := StateOf(node)
+		if state == NodeDark {
+			dark[n] = true
+			continue
+		}
+		if state == NodeNotReady {
+			return false, fmt.Sprintf("node %s is %s, 0 pods from the API would prove nothing", n, state), nil
 		}
 		if since.After(readySince) {
 			return false, fmt.Sprintf("node %s became Ready again at %s, after the claim: a force deleted pod may still run there", n, since.UTC().Format(time.RFC3339)), nil
@@ -264,11 +298,13 @@ func (a *Actor) VerifyFence(ctx context.Context, key string, nodes []string, rea
 	if err != nil {
 		return false, "", err
 	}
-	if len(pods.Items) > 0 {
-		names := make([]string, 0, len(pods.Items))
-		for _, p := range pods.Items {
+	var names []string
+	for _, p := range pods.Items {
+		if !dark[p.Spec.NodeName] || p.DeletionTimestamp == nil {
 			names = append(names, p.Name)
 		}
+	}
+	if len(names) > 0 {
 		sort.Strings(names)
 		return false, fmt.Sprintf("%d instance pod(s) still exist: %s", len(names), strings.Join(names, ", ")), nil
 	}
@@ -282,15 +318,6 @@ func (a *Actor) VerifyFence(ctx context.Context, key string, nodes []string, rea
 		}
 	}
 	return true, "", nil
-}
-
-func nodeReady(n *corev1.Node) (bool, time.Time) {
-	for _, c := range n.Status.Conditions {
-		if c.Type == corev1.NodeReady {
-			return c.Status == corev1.ConditionTrue, c.LastTransitionTime.Time
-		}
-	}
-	return false, time.Time{}
 }
 
 // Promote flips the role label in the same write that ends replica mode, so the label and the spec never
@@ -317,6 +344,38 @@ func (a *Actor) Promoted(ctx context.Context, key string) (bool, string, error) 
 		return false, fmt.Sprintf("phase %q, %d ready", phase, ready), nil
 	}
 	return true, "", nil
+}
+
+// PrimaryUp is Promoted without the standbys: the operator finished the promotion and that one pod is Ready.
+// Ready is only pg_isready, which a replica passes too, so the caller also asks for a signed write.
+func (a *Actor) PrimaryUp(ctx context.Context, key string) (bool, string, error) {
+	obj, err := a.Get(ctx, key)
+	if err != nil {
+		return false, "", err
+	}
+	if enabled, _, _ := unstructured.NestedBool(obj.Object, "spec", "replica", "enabled"); enabled {
+		return false, "replica.enabled is still true", nil
+	}
+	cur, _, _ := unstructured.NestedString(obj.Object, "status", "currentPrimary")
+	want, _, _ := unstructured.NestedString(obj.Object, "status", "targetPrimary")
+	if cur == "" || cur != want {
+		return false, fmt.Sprintf("current primary %q, target primary %q", cur, want), nil
+	}
+	pod, err := a.kube.CoreV1().Pods(obj.GetNamespace()).Get(ctx, cur, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, "pod " + cur + " does not exist", nil
+	}
+	if err != nil {
+		return false, "", err
+	}
+	if pod.DeletionTimestamp == nil {
+		for _, c := range pod.Status.Conditions {
+			if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
+				return true, "", nil
+			}
+		}
+	}
+	return false, "pod " + cur + " is not Ready", nil
 }
 
 // Repoint switches a follower to an externalClusters entry that already exists and resolves to the new

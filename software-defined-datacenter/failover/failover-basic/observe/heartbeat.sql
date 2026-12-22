@@ -34,14 +34,22 @@ GRANT SELECT (observer, nonce), INSERT (observer, nonce, at), UPDATE (nonce, at)
 GRANT EXECUTE ON FUNCTION pg_control_system() TO bedrock_observer;
 GRANT EXECUTE ON FUNCTION pg_control_checkpoint() TO bedrock_observer;
 
-CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA public;
-
 CREATE TABLE IF NOT EXISTS bedrock.bedrock_proof_key (
     id     text PRIMARY KEY,
     key    bytea NOT NULL,
     active boolean NOT NULL DEFAULT false
 );
 REVOKE ALL ON bedrock.bedrock_proof_key FROM PUBLIC;
+
+BEGIN;
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pgcrypto' AND n.nspname <> 'bedrock') THEN
+        ALTER EXTENSION pgcrypto SET SCHEMA bedrock;
+    END IF;
+END
+$$;
+CREATE EXTENSION IF NOT EXISTS pgcrypto SCHEMA bedrock;
 
 CREATE OR REPLACE FUNCTION bedrock.bedrock_prove(challenge text, observer text)
 RETURNS TABLE (key_id text, instance text, system_id text, timeline bigint, lsn text, in_recovery boolean, at_ms bigint, mac text)
@@ -62,12 +70,13 @@ BEGIN
     lsn := CASE WHEN in_recovery THEN pg_last_wal_replay_lsn()::text ELSE pg_current_wal_lsn()::text END;
     at_ms := (extract(epoch FROM clock_timestamp()) * 1000)::bigint;
     payload := concat_ws('|', key_id, challenge, observer, instance, system_id, timeline::text, lsn, CASE WHEN in_recovery THEN 'true' ELSE 'false' END, at_ms::text);
-    mac := encode(public.hmac(convert_to(payload, 'UTF8'), k.key, 'sha256'::text), 'hex');
+    mac := encode(bedrock.hmac(convert_to(payload, 'UTF8'), k.key, 'sha256'::text), 'hex');
     RETURN NEXT;
 END
 $$;
 REVOKE ALL ON FUNCTION bedrock.bedrock_prove(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION bedrock.bedrock_prove(text, text) TO bedrock_observer;
+COMMIT;
 
 CREATE OR REPLACE FUNCTION bedrock.bedrock_receiver()
 RETURNS TABLE (status text, age_ms bigint)

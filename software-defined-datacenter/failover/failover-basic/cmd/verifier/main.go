@@ -31,6 +31,7 @@ func main() {
 	fs.DurationVar(&stall, "stall", 12*time.Second, "a candidate behind the last signed position is promoted once its replay has not moved for this long")
 	fs.IntVar(&cfg.PerNode, "observers-per-node", cfg.PerNode, "observers on every node, folded into the node's one vote")
 	fs.IntVar(&cfg.DeadNeeded, "dead-witnesses", cfg.DeadNeeded, "witnesses that must answer dead to prove a death")
+	fs.DurationVar(&cfg.DarkAfter, "dark-after", cfg.DarkAfter, "a node that stopped reporting for this long counts as dead")
 	fs.StringVar(&cfg.ObserverSelector, "observer-selector", cfg.ObserverSelector, "label selector of the observer pods")
 	fs.StringVar(&keyDir, "key-dir", "/etc/bedrock/proof-keys", "directory of proof keys, one hex file per key id")
 	caFlags := cli.RegisterCA(fs)
@@ -53,6 +54,7 @@ func main() {
 	common.Finish()
 	log := cli.Logger()
 	cfg.ObserverNamespace = common.Namespace
+	wcfg.DarkAfter = cfg.DarkAfter
 	cfg.GraceRounds = int64((cnpgGrace + interval - 1) / interval)
 	cfg.StallRounds = int64((stall + interval - 1) / interval)
 	st.Namespace = common.Namespace

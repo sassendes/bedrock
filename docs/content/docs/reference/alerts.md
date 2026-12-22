@@ -38,7 +38,7 @@ Most rules live in `software-defined-datacenter/declarations/observability/alert
 |---|---|---|---|
 | `CNPGReplicationLagHigh` | warning | 5m | A replica is more than 30 seconds behind. Instances with `recovery_min_apply_delay` set, the delayed replicas, are left out |
 | `CNPGReplicationLagCritical` | critical | 5m | A replica is more than 120 seconds behind, delayed replicas left out |
-| `CNPGInstanceDown` | critical | 3m | An instance's metrics cannot be scraped |
+| `CNPGInstanceDown` | critical | 3m | An instance is down, or its volume exists and its pod is gone. A fenced cluster and one labelled `unmanaged` are left out of the second case |
 | `CNPGDelayedReplicaStuck` | warning | 10m | A delayed replica, found by its `recovery_min_apply_delay`, is more than 600 seconds behind instead of about 300 |
 | `WALArchivingFailing` | critical | immediately | WAL archiving to Garage failed in the last 10 minutes |
 | `CNPGRowsDeletedSpike` | critical | 1m | Rows are deleted at more than 10 times the usual rate on whichever cluster is primary. Standbys never count deletes they replay |
@@ -101,7 +101,7 @@ These live in `software-defined-datacenter/declarations/failover/failover-basic/
 | `BedrockExchangeCertExpiryCritical` | critical | 10m | It expires within 12 hours |
 | `BedrockPrimaryNotWriting` | critical | immediately | Every observer has seen the primary answer without committing a write for over two minutes |
 | `BedrockFailoverClaimStuck` | critical | 10m | A failover has been open for ten minutes |
-| `BedrockDeciderNoLeader` | critical | 1m | The deciders do not have exactly one leader |
+| `BedrockDeciderNoLeader` | critical | 1m | The deciders do not have exactly one leader, or no decider runs at all |
 | `BedrockVerifierStalled` | critical | 1m | The verifier has not closed a round for a minute |
 | `BedrockCheckerSilent` | warning | 1m | The checker has not finished a round for a minute |
 | `BedrockObserverBlind` | warning | 2m | An observer cannot discover the clusters or publish its vote |

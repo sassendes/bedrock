@@ -35,4 +35,4 @@ Grafana shows metrics, logs and traces side by side, with dashboards for the nod
 
 ## Configuration changes
 
-Alloy, Loki, Tempo and the blackbox exporter read their configuration only at startup. Reloader watches their ConfigMaps and restarts them when the configuration changes. Prometheus and Alertmanager are reloaded by their operator.
+Alloy, Loki, Tempo and the blackbox exporter read their configuration only at startup. The bootstrap restarts them when their ConfigMap changed, and a change applied by hand needs a [restart by hand]({{< relref "/docs/tasks/config-reloads" >}}). Prometheus and Alertmanager are reloaded by their operator.

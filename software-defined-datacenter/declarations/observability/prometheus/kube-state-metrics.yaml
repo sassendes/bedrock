@@ -110,3 +110,4 @@ spec:
       app: kube-state-metrics
   endpoints:
     - port: metrics
+      honorLabels: true

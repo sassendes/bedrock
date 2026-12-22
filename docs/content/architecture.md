@@ -8,9 +8,6 @@ layers:
       - name: "Falco"
         does: "Watches every node for runtime events such as a shell spawned in a container or a sensitive file read."
         why: "Events go to stdout and Alloy ships them to Loki with nothing in between."
-      - name: "Reloader"
-        does: "Restarts a component when the ConfigMap it reads changes."
-        why: "Scoped to ConfigMaps only. Secrets come from OpenBao and are read again from memory without restarts."
   - name: "Observability"
     parts:
       - name: "Prometheus and Alertmanager"
@@ -25,7 +22,7 @@ layers:
   - name: "Secrets"
     parts:
       - name: "OpenBao"
-        does: "Three pods on raft hold every component's secrets. Each pod logs in as its own service account and reads only its own path."
+        does: "Five pods on raft hold every component's secrets. Each pod logs in as its own service account and reads only its own path."
         why: "An audit trail and rotating credentials. Secrets reach pods as files in memory and never land in etcd."
         fails: "Running pods keep their secrets in memory and keep working. A new pod waits until OpenBao is back."
       - name: "Secrets Store CSI driver"

@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
@@ -8,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"encoding/pem"
 	"math/big"
 	"net/http"
@@ -156,4 +158,52 @@ func TestRenewedCertificateIsServedWithoutARestart(t *testing.T) {
 	if string(kp.current().Leaf.Raw) != string(renewed) {
 		t.Fatal("a pair that does not load must keep the last good one")
 	}
+}
+
+// slowPeer stands in for the network: it records whether the context was still alive when the peer was reached.
+type slowPeer struct {
+	delay     time.Duration
+	forwarded chan error
+}
+
+func (s *slowPeer) Send(ctx context.Context, _, _ string, env observe.Envelope) error {
+	if env.Request == nil {
+		return nil
+	}
+	select {
+	case <-time.After(s.delay):
+	case <-ctx.Done():
+	}
+	s.forwarded <- ctx.Err()
+	return ctx.Err()
+}
+
+func TestAForwardOutlivesTheProbe(t *testing.T) {
+	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	_, own, _ := ed25519.GenerateKey(rand.Reader)
+	peer := &slowPeer{delay: 200 * time.Millisecond, forwarded: make(chan error, 1)}
+	asker := &capture{sent: make(chan observe.Envelope, 1)}
+	a := observe.NewNode("a", priv, observe.Keyring{"a": pub}, []string{"b"}, asker, nil, 2)
+	go a.Ask(context.Background(), "cluster-1/cluster-1", 50*time.Millisecond)
+	quick := observe.ProberFunc(func(_ context.Context, target, nonce string) observe.Proof { return upProof(target, nonce) })
+	h := NewHandler(observe.NewNode("b", own, observe.Keyring{"a": pub}, []string{"a", "c"}, peer, quick, 2), 1, 1<<20, 5*time.Second)
+	body, err := json.Marshal(<-asker.sent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, Path, bytes.NewReader(body)))
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status %d", rec.Code)
+	}
+	if err := <-peer.forwarded; err != nil {
+		t.Fatalf("the forward to c was cut off: %v", err)
+	}
+}
+
+type capture struct{ sent chan observe.Envelope }
+
+func (c *capture) Send(_ context.Context, _, _ string, env observe.Envelope) error {
+	c.sent <- env
+	return nil
 }

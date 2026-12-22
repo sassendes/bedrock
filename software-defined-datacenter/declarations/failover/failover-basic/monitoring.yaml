@@ -85,7 +85,7 @@ spec:
             summary: "a failover of {{ $labels.target }} has been open for 10 minutes"
             description: "read the claim object in bedrock-failover"
         - alert: BedrockDeciderNoLeader
-          expr: sum(bedrock_failover_leader) != 1
+          expr: (sum(bedrock_failover_leader) or vector(0)) != 1
           for: 1m
           labels:
             severity: critical

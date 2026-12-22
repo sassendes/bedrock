@@ -78,6 +78,7 @@ type lab struct {
 	liars   map[string]bool
 	split   map[string]observe.Ballot
 	round   int64
+	signed  bool
 }
 
 func newLab(t *testing.T) *lab {
@@ -150,7 +151,7 @@ func (l *lab) verifier() {
 		}
 	}
 	l.round++
-	if err := l.st.PutRound(ctx, store.Round{Number: l.round, Challenge: "c", IssuedAt: l.clock, ValidUps: map[string][]string{target: ups}}); err != nil {
+	if err := l.st.PutRound(ctx, store.Round{Number: l.round, Challenge: "c", IssuedAt: l.clock, ValidUps: l.validUps(ups)}); err != nil {
 		l.t.Fatal(err)
 	}
 	c := l.claim()
@@ -158,6 +159,113 @@ func (l *lab) verifier() {
 		if err := l.st.SetApproval(ctx, target, store.Approval{State: store.ApprovalValid, Epoch: c.Epoch, Round: 1}); err != nil {
 			l.t.Fatal(err)
 		}
+	}
+}
+
+func (l *lab) validUps(ups []string) map[string][]string {
+	m := map[string][]string{target: ups}
+	if l.signed {
+		m["cluster-2/cluster-2"] = []string{"n1/a"}
+	}
+	return m
+}
+
+// standbysRebuilding is cluster-2 right after its promotion: the primary is up, the cluster is not healthy yet.
+func (l *lab) standbysRebuilding() {
+	ctx := context.Background()
+	l.w.SetStatus("cluster-2", "Waiting for the instances to become active", 1)
+	obj := l.w.Cluster("cluster-2")
+	_ = unstructured.SetNestedField(obj.Object, "cluster-2-1", "status", "targetPrimary")
+	if _, err := l.w.Dyn.Resource(testenv.Clusters).Namespace("cluster-2").Update(ctx, obj, metav1.UpdateOptions{}); err != nil {
+		l.t.Fatal(err)
+	}
+	p, err := l.w.Kube.CoreV1().Pods("cluster-2").Get(ctx, "cluster-2-1", metav1.GetOptions{})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+	if _, err := l.w.Kube.CoreV1().Pods("cluster-2").Update(ctx, p, metav1.UpdateOptions{}); err != nil {
+		l.t.Fatal(err)
+	}
+}
+
+func (l *lab) clientsOn() string {
+	svc, err := l.w.Kube.CoreV1().Services(testenv.FlipNamespace).Get(context.Background(), "postgres-rw", metav1.GetOptions{})
+	if err != nil {
+		l.t.Fatal(err)
+	}
+	return svc.Labels["bedrockctl.com/points-at"]
+}
+
+func TestClientsMoveBeforeTheStandbysAreRebuilt(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	l.standbysRebuilding()
+	l.run(d, 60, allDown)
+	if c := l.claim(); c.Step != store.StepPromoting || l.clientsOn() != "cluster-1" {
+		t.Fatalf("clients moved to a primary that never signed a write: %s %+v", l.clientsOn(), c)
+	}
+	l.signed = true
+	l.run(d, 4, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || l.clientsOn() != "cluster-2" || c.Unhealthy != "" {
+		t.Fatalf("the new primary signed a write and clients still wait: %s %+v", l.clientsOn(), c)
+	}
+}
+
+func TestABrokenFollowerNeverHoldsTheClients(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	broken := true
+	l.w.Dyn.PrependReactor("patch", "clusters", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if broken && a.GetNamespace() == "cluster-3" {
+			return true, nil, errors.New("webhook refused")
+		}
+		return false, nil, nil
+	})
+	l.run(d, 60, allDown)
+	if c := l.claim(); c.State != store.ClaimOpen || c.Step != store.StepFlipped || l.clientsOn() != "cluster-2" {
+		t.Fatalf("cluster-3 is broken: clients on %s, claim %+v", l.clientsOn(), c)
+	}
+	if l.m.Count("bedrock_failover_page") == 0 {
+		t.Fatal("no page while the follower waits")
+	}
+	broken = false
+	l.run(d, 3, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || c.Step != store.StepRepointed {
+		t.Fatalf("the follower works again and the run did not finish: %+v", c)
+	}
+}
+
+func TestARunLeftAtRepointedByAnOlderDeciderStillMovesTheClients(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	l.run(d, 32, allDown)
+	c := l.claim()
+	c.Step = store.StepRepointed
+	if err := l.st.Save(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	l.run(d, 2, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || l.clientsOn() != "cluster-2" {
+		t.Fatalf("clients on %s, claim %+v", l.clientsOn(), c)
+	}
+}
+
+func TestAnUnhealthyPromotionPagesUntilItIsHealthy(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	l.w.SetStatus("cluster-2", "Promoting to primary cluster", 1)
+	l.run(d, 400, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || c.Unhealthy == "" {
+		t.Fatalf("claim %+v", c)
+	}
+	if l.m.Count("bedrock_failover_page") == 0 {
+		t.Fatal("the page did not outlive its tick")
+	}
+	l.w.SetStatus("cluster-2", "Cluster in healthy state", 2)
+	l.run(d, 2, allDown)
+	if c := l.claim(); c.Unhealthy != "" {
+		t.Fatalf("still marked unhealthy: %+v", c)
 	}
 }
 
@@ -199,7 +307,7 @@ func TestFullFailoverInOrder(t *testing.T) {
 	l.run(d, 45, allDown)
 
 	c := l.claim()
-	if c == nil || c.State != store.ClaimClosed || c.Step != store.StepFlipped || c.Epoch != 1 {
+	if c == nil || c.State != store.ClaimClosed || c.Step != store.StepRepointed || c.Epoch != 1 {
 		t.Fatalf("claim %+v", c)
 	}
 	if c.Candidate != "cluster-2/cluster-2" {
@@ -317,21 +425,84 @@ func TestNotLeaderDoesNothing(t *testing.T) {
 	}
 }
 
-func TestUnreachableNodeHaltsBeforePromote(t *testing.T) {
+// keepTerminating makes the API do what it does for a dark node: a deleted pod stays, marked for deletion.
+func (l *lab) keepTerminating(nodes ...string) {
+	l.w.Kube.PrependReactor("delete", "pods", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		obj, err := l.w.Kube.Tracker().Get(podsGVR, a.GetNamespace(), a.(k8stesting.DeleteAction).GetName())
+		if err != nil {
+			return true, nil, err
+		}
+		p := obj.(*corev1.Pod).DeepCopy()
+		for _, n := range nodes {
+			if p.Spec.NodeName == n {
+				now := metav1.NewTime(l.clock)
+				p.DeletionTimestamp = &now
+				return true, nil, l.w.Kube.Tracker().Update(podsGVR, p, a.GetNamespace())
+			}
+		}
+		return false, nil, nil
+	})
+}
+
+func zoneLost() map[string]observe.Ballot {
+	return map[string]observe.Ballot{"n3": observe.BallotDown, "n4": observe.BallotDown, "n5": observe.BallotDown}
+}
+
+func TestALostZoneFailsOver(t *testing.T) {
 	l := newLab(t)
 	d := l.decider("decider-0")
+	d.cfg.Params.MaxAbstain = 0
+	d.tracker = decide.NewTracker(d.cfg.Params)
+	l.keepTerminating("n1", "n2")
+	l.w.SetNodeReady("n1", false, l.clock)
+	l.w.SetNodeReady("n2", false, l.clock)
+	l.run(d, 59, zoneLost)
+	if l.claim() != nil {
+		t.Fatal("claimed before the nodes were dark for long enough")
+	}
+	l.run(d, 60, zoneLost)
+	c := l.claim()
+	if c == nil || c.State != store.ClaimClosed || !l.promoted() {
+		t.Fatalf("both nodes of cluster-1 are dark and nothing was promoted: %+v", c)
+	}
+	an := l.w.Cluster("cluster-1").GetAnnotations()
+	if an["cnpg.io/reconciliationLoop"] != "disabled" || an["cnpg.io/hibernation"] != "on" {
+		t.Fatalf("a dark cluster-1 must stay fenced: %v", an)
+	}
+	for _, p := range l.w.Pods("cluster-1", "cluster-1") {
+		if p.DeletionTimestamp == nil {
+			t.Fatalf("%s is not marked for deletion, it would survive the node's return", p.Name)
+		}
+	}
+}
+
+func TestANodeThatGoesDarkDuringTheRunDoesNotStopIt(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	l.keepTerminating("n1")
 	l.run(d, 32, allDown)
 	if c := l.claim(); c == nil || c.State != store.ClaimOpen {
 		t.Fatalf("expected an open claim, got %+v", c)
 	}
 	l.w.SetNodeReady("n1", false, l.clock)
-	l.run(d, 180, allDown)
-	c := l.claim()
-	if c.State != store.ClaimHalted || !strings.Contains(c.Reason, "n1") {
+	l.run(d, 60, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || !l.promoted() {
 		t.Fatalf("claim %+v", c)
 	}
-	if l.promoted() {
-		t.Fatal("promoted while a node of the old primary was unreachable")
+}
+
+func TestANodeNotReadyButReportingHoldsBeforeTheFence(t *testing.T) {
+	l := newLab(t)
+	l.w.SetNodeStatus("n2", corev1.ConditionFalse, l.clock)
+	l.run(l.decider("decider-0"), 120, allDown)
+	if c := l.claim(); c == nil || c.State != store.ClaimOpen || c.Step != store.StepClaimed {
+		t.Fatalf("claim %+v", c)
+	}
+	if n := len(l.w.Pods("cluster-1", "cluster-1")); n != 2 || l.promoted() {
+		t.Fatalf("cluster-1 was touched with a fence that could not finish, %d pods left", n)
+	}
+	if l.m.Count("bedrock_failover_page") == 0 {
+		t.Fatal("no page")
 	}
 }
 
@@ -450,29 +621,21 @@ func TestVetoBetweenClaimAndFence(t *testing.T) {
 	}
 }
 
-func TestNodeThatFlappedAfterTheClaimHalts(t *testing.T) {
+func TestANodeThatCameBackBeforeTheFenceStartsTheRunOver(t *testing.T) {
 	l := newLab(t)
+	l.approve = false
 	d := l.decider("decider-0")
-	l.w.Kube.PrependReactor("delete", "pods", func(k8stesting.Action) (bool, runtime.Object, error) { return true, nil, nil })
-	l.run(d, 33, allDown)
-	if c := l.claim(); c == nil || c.Step != store.StepFencing {
-		t.Fatalf("expected the fence under way, got %+v", c)
-	}
-	l.w.SetNodeReady("n1", false, l.clock)
-	for _, p := range []string{"cluster-1-1", "cluster-1-2"} {
-		if err := l.w.Kube.Tracker().Delete(podsGVR, "cluster-1", p); err != nil {
-			t.Fatal(err)
-		}
-	}
-	l.run(d, 3, allDown)
+	l.run(d, 40, allDown)
+	l.clock = l.clock.Add(10 * time.Second)
 	l.w.SetNodeReady("n1", true, l.clock)
-	l.run(d, 120, allDown)
-	c := l.claim()
-	if c.State != store.ClaimHalted || !strings.Contains(c.Reason, "became Ready again") {
+	l.approve = true
+	l.run(d, 5, allDown)
+	if c := l.claim(); c.Epoch != 1 || c.State != store.ClaimClosed || !strings.Contains(c.Reason, "became Ready again") || len(l.w.Pods("cluster-1", "cluster-1")) != 2 {
 		t.Fatalf("claim %+v", c)
 	}
-	if l.promoted() {
-		t.Fatal("promoted on a node that came back with a force deleted primary")
+	l.run(d, 60, allDown)
+	if c := l.claim(); c.Epoch != 2 || c.State != store.ClaimClosed || !l.promoted() {
+		t.Fatalf("the next run did not finish: %+v", c)
 	}
 }
 
@@ -506,9 +669,62 @@ func TestNoApprovalNoFence(t *testing.T) {
 	l := newLab(t)
 	l.approve = false
 	l.run(l.decider("decider-0"), 400, allDown)
-	c := l.claim()
-	if c == nil || c.State != store.ClaimHalted || len(l.w.Pods("cluster-1", "cluster-1")) != 2 {
+	if c := l.claim(); c == nil || len(l.w.Pods("cluster-1", "cluster-1")) != 2 || l.promoted() {
 		t.Fatalf("acted without the verifier's approval: %+v", c)
+	}
+}
+
+func TestATimedOutClaimIsTriedAgainAndPages(t *testing.T) {
+	l := newLab(t)
+	l.approve = false
+	d := l.decider("decider-0")
+	l.run(d, 335, allDown)
+	c := l.claim()
+	if c == nil || c.State != store.ClaimClosed || c.Timeouts != 1 || c.Epoch != 1 {
+		t.Fatalf("a claim with no approval must close after the timeout: %+v", c)
+	}
+	if l.m.Count("bedrock_failover_page") == 0 {
+		t.Fatal("no page after a timed out claim")
+	}
+	l.run(d, 60, allDown)
+	if c = l.claim(); c.State != store.ClaimOpen || c.Epoch != 2 || c.Timeouts != 1 {
+		t.Fatalf("no second claim after a timeout: %+v", c)
+	}
+	if l.m.Count("bedrock_failover_page") == 0 {
+		t.Fatal("the page went away while the second claim waits")
+	}
+	l.approve = true
+	l.run(d, 30, allDown)
+	if c = l.claim(); c.State != store.ClaimClosed || !l.promoted() {
+		t.Fatalf("the second claim was approved and did not finish: %+v", c)
+	}
+}
+
+func TestARecoveryAfterATimeoutClearsThePage(t *testing.T) {
+	l := newLab(t)
+	l.approve = false
+	d := l.decider("decider-0")
+	l.run(d, 380, allDown)
+	l.run(d, 5, func() map[string]observe.Ballot {
+		return map[string]observe.Ballot{"n2": observe.BallotUp, "n3": observe.BallotUp, "n4": observe.BallotUp, "n5": observe.BallotUp}
+	})
+	if c := l.claim(); c.State != store.ClaimClosed || c.Timeouts != 0 || l.promoted() {
+		t.Fatalf("claim %+v", c)
+	}
+	if n := l.m.Count("bedrock_failover_page"); n != 0 {
+		t.Fatalf("%d pages for a healthy primary", n)
+	}
+}
+
+func TestAFenceStartedLateIsNotCutOffByTheClaimTimeout(t *testing.T) {
+	l := newLab(t)
+	l.approve = false
+	d := l.decider("decider-0")
+	l.run(d, 325, allDown)
+	l.approve = true
+	l.run(d, 30, allDown)
+	if c := l.claim(); c.State != store.ClaimClosed || c.Epoch != 1 || !l.promoted() {
+		t.Fatalf("approved just before the timeout and never finished: %+v", c)
 	}
 }
 
@@ -813,6 +1029,23 @@ func TestAFailedPrimaryPodLookupDecidesNothing(t *testing.T) {
 	l.run(d, 120, allDown)
 	if c := l.claim(); c != nil {
 		t.Fatalf("claimed without knowing which node runs the primary: %+v", c)
+	}
+}
+
+func TestAFencedClusterIsNoLongerWatched(t *testing.T) {
+	l := newLab(t)
+	d := l.decider("decider-0")
+	watched := func(ns string) bool {
+		_, ok := l.m.Get("bedrock_failover_watched", map[string]string{"cluster_namespace": ns})
+		return ok
+	}
+	l.run(d, 1, nil)
+	if !watched("cluster-1") || !watched("cluster-2") || !watched("cluster-3") {
+		t.Fatal("every cluster of the family is watched")
+	}
+	l.run(d, 60, allDown)
+	if watched("cluster-1") || !watched("cluster-2") {
+		t.Fatal("after the failover cluster-1 is fenced and cluster-2 is the primary")
 	}
 }
 

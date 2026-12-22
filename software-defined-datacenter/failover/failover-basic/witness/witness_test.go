@@ -186,6 +186,27 @@ func TestUnreachableWitnessesAreSilentNotDead(t *testing.T) {
 	}
 }
 
+func TestANodeDarkForLongEnoughIsTheThirdWitness(t *testing.T) {
+	x := newWorld(t)
+	x.allStreamsGone()
+	x.setReported(false)
+	p, _ := x.w.Kube.CoreV1().Pods("cluster-1").Get(context.Background(), "cluster-1-1", metav1.GetOptions{})
+	p.Status.PodIP = "127.0.0.2"
+	if _, err := x.w.Kube.CoreV1().Pods("cluster-1").Update(context.Background(), p, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now()
+	x.w.SetNodeReady("n1", false, at)
+	x.g.now = func() time.Time { return at.Add(59 * time.Second) }
+	if got := x.g.Gather(context.Background(), x.family); dead(got) != 2 || got[judge.Kubelet] != judge.Silent {
+		t.Fatalf("too early: %v", got)
+	}
+	x.g.now = func() time.Time { return at.Add(61 * time.Second) }
+	if got := x.g.Gather(context.Background(), x.family); dead(got) != 3 || got[judge.Kubelet] != judge.Dead {
+		t.Fatalf("a primary on a dark node was not proven dead: %v", got)
+	}
+}
+
 func TestStaleStreamIsDead(t *testing.T) {
 	x := newWorld(t)
 	x.streams["10.2.1.1"] = observe.ReceiverState{Status: "streaming", AgeMs: 60_000}

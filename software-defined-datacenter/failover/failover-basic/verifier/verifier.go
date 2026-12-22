@@ -17,7 +17,6 @@ import (
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/proof"
 	"github.com/sassendes/bedrock/software-defined-datacenter/failover/failover-basic/store"
 
-	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/dynamic"
@@ -31,10 +30,11 @@ type Config struct {
 	StallRounds       int64
 	ObserverSelector  string
 	ObserverNamespace string
+	DarkAfter         time.Duration
 }
 
 func DefaultConfig() Config {
-	return Config{DeadNeeded: 3, PerNode: 2, GraceRounds: 15, StallRounds: 3, ObserverSelector: "app.kubernetes.io/name=bedrock-observer", ObserverNamespace: "bedrock-failover"}
+	return Config{DeadNeeded: 3, PerNode: 2, GraceRounds: 15, StallRounds: 3, ObserverSelector: "app.kubernetes.io/name=bedrock-observer", ObserverNamespace: "bedrock-failover", DarkAfter: time.Minute}
 }
 
 type Witnesses interface {
@@ -145,7 +145,7 @@ func (v *Verifier) judge(ctx context.Context, round store.Round, next *store.Rou
 	for _, c := range claims {
 		byTarget[c.Target] = c
 	}
-	nodes, err := v.observerNodes(ctx)
+	nodes, err := act.ObserverNodes(ctx, v.kube, v.cfg.ObserverNamespace, v.cfg.ObserverSelector, v.now(), v.cfg.DarkAfter)
 	if err != nil {
 		return err
 	}
@@ -386,26 +386,6 @@ func (v *Verifier) record(verdict judge.Verdict, pages *metrics.Set) {
 	for _, n := range nodes {
 		pages.Add(map[string]string{"target": verdict.Target, "reason": "observer " + n + " claimed up without proof: " + verdict.RejectedProofs[n]})
 	}
-}
-
-func (v *Verifier) observerNodes(ctx context.Context) ([]string, error) {
-	pods, err := v.kube.CoreV1().Pods(v.cfg.ObserverNamespace).List(ctx, metav1.ListOptions{LabelSelector: v.cfg.ObserverSelector})
-	if err != nil {
-		return nil, err
-	}
-	set := map[string]bool{}
-	for _, p := range pods.Items {
-		if p.Spec.NodeName == "" || p.DeletionTimestamp != nil || p.Status.Phase != corev1.PodRunning {
-			continue
-		}
-		set[p.Spec.NodeName] = true
-	}
-	out := make([]string, 0, len(set))
-	for n := range set {
-		out = append(out, n)
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 func (v *Verifier) primaryNode(ctx context.Context, m discovery.Member) (string, error) {

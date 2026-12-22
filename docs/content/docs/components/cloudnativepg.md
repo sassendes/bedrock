@@ -27,7 +27,7 @@ Each instance requests 256 MiB and 100m of CPU, with limits of 1 GiB and 1 CPU.
 | `enableSuperuserAccess: false` | The `postgres` user cannot log in over the network. Applications use their own users. |
 | `pg_hba: hostnossl all all all reject` | Placed before CloudNativePG's default rules, it refuses every connection that is not TLS |
 | Applications log in as `bedrock_app` | OpenBao owns that role's password and changes it every 24 hours. The pods read it as files through the Secrets Store CSI driver, from `database/static-creds/bedrock-app` |
-| `log_statement: ddl` | Every schema change, including `DROP`, is written to the log and shipped to Loki |
+| `log_statement: ddl` | Every schema change, including `DROP`, is written to the log and shipped to Loki. `ALTER ROLE ... PASSWORD` counts too, so a session that sets a password turns it off for itself first with `SET log_statement = 'none'` |
 | Replicas connect with `sslmode: verify-ca` | The replica checks it is talking to the real cluster-1 |
 | Replicas read backups with a read-only key | A compromised replica cannot change or delete cluster-1's backups |
 

@@ -11,7 +11,7 @@ A tenant cluster is a set of nodes running a fixed stack. Each layer builds on t
 
 ## Nodes and Kubernetes
 
-The nodes are plain Linux machines and bedrock needs 3 virtual machines minimum. bedrock does not assume a hypervisor or a cloud. It needs SSH access with keys and passwordless sudo, nothing more.
+The nodes are plain Linux machines and bedrock needs 5 virtual machines minimum, one for each OpenBao pod. bedrock does not assume a hypervisor or a cloud. It needs SSH access with keys and passwordless sudo, nothing more.
 
 Kubernetes is RKE2 with its CIS profile turned on, secrets encrypted at rest and an audit policy that records who did what at the API. Every node is a server, so etcd keeps a majority as long as most of the nodes are up.
 
@@ -39,7 +39,7 @@ CloudNativePG runs a primary PostgreSQL cluster and replica clusters that follow
 
 ## Secrets
 
-OpenBao runs as three pods on raft in its own namespace. It unseals itself after every restart with a static seal key held in a Kubernetes Secret, so a power cut never leaves it waiting for a human. The bootstrap makes that key once and keeps a copy with the recovery shares and the root token on the controller machine only.
+OpenBao runs as five pods on raft in its own namespace. It unseals itself after every restart with a static seal key held in a Kubernetes Secret, so a power cut never leaves it waiting for a human. The bootstrap makes that key once and keeps a copy with the recovery shares and the root token on the controller machine only.
 
 ## Observability and runtime security
 
@@ -59,6 +59,5 @@ Components are grouped by what they need, not by product. The rule is that a nam
 | `garage` | S3 object storage | restricted |
 | `falco` | Runtime detection | privileged |
 | `longhorn-system` | Block storage | privileged |
-| `reloader` | Restarts workloads when their configuration changes | restricted |
 
 The full list is in the [namespaces reference]({{< relref "/docs/reference/namespaces" >}}).

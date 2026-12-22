@@ -20,7 +20,6 @@ All images are pinned by digest in the repository. Upstream bundles are checked 
 | Component | Version | Namespace |
 |---|---|---|
 | Kyverno | v1.19.1 | `kyverno` |
-| Reloader | v1.4.22 | `reloader` |
 
 ## Storage and data
 

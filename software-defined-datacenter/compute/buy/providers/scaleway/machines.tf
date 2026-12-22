@@ -34,6 +34,12 @@ locals {
     if contains(keys(var.instance_types), machine.pool)
   ])
 
+  bought = toset(flatten([
+    for zone, listed in data.scaleway_instance_servers.bought : [
+      for server in listed.servers : "${server.name}|${server.type}|${zone}"
+    ]
+  ]))
+
   groups = {
     for machine in values(local.machines) : "${machine.pool}|${machine.zone}" => machine.name...
   }
@@ -57,6 +63,13 @@ data "scaleway_instance_server_type" "chosen" {
 
   name = split("|", each.key)[0]
   zone = split("|", each.key)[1]
+}
+
+data "scaleway_instance_servers" "bought" {
+  for_each = toset([for machine in values(local.machines) : machine.zone])
+
+  zone       = each.key
+  project_id = var.project_id
 }
 
 resource "scaleway_iam_ssh_key" "engine" {
@@ -124,8 +137,12 @@ resource "scaleway_instance_server" "machine" {
     }
 
     precondition {
-      condition     = try(data.scaleway_instance_server_type.chosen["${var.instance_types[each.value.pool]}|${each.value.zone}"].availability != "shortage", true)
-      error_message = "${lookup(var.instance_types, each.value.pool, "")} is out of stock in ${each.value.zone} for ${each.key}."
+      condition = try(
+        data.scaleway_instance_server_type.chosen["${var.instance_types[each.value.pool]}|${each.value.zone}"].availability != "shortage" ||
+        contains(local.bought, "${each.key}|${var.instance_types[each.value.pool]}|${each.value.zone}"),
+        true
+      )
+      error_message = "${lookup(var.instance_types, each.value.pool, "")} is out of stock in ${each.value.zone} for ${each.key}, which is not bought yet."
     }
   }
 }

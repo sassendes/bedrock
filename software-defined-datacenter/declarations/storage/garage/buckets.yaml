@@ -153,25 +153,7 @@ data:
       api -X POST "$A/AllowBucketKey" -d "{\"bucketId\":\"$BID\",\"accessKeyId\":\"$KID\",\"permissions\":{\"read\":true,\"write\":true,\"owner\":false}}" >/dev/null
       kubectl -n "$NS" create secret generic "$B" --from-literal=AWS_ACCESS_KEY_ID="$KID" --from-literal=AWS_SECRET_ACCESS_KEY="$KS"
     done
-    MISSING=""
-    for NS in cluster-2 cluster-3; do
-      if ! kubectl -n "$NS" get secret cluster-1-backups-ro >/dev/null 2>&1; then MISSING="$MISSING $NS"; fi
-    done
-    if [ -n "$MISSING" ]; then
-      BID=$(api "$A/GetBucketInfo?globalAlias=cluster-1-backups" | jq -r '.id')
-      KEYS=$(api "$A/ListKeys")
-      for OLD in $(echo "$KEYS" | jq -r '.[] | select(.name == "cluster-1-backups-ro") | .id'); do
-        api -X POST "$A/DeleteKey?id=$OLD" >/dev/null
-      done
-      K=$(api -X POST "$A/CreateKey" -d '{"name":"cluster-1-backups-ro"}')
-      KID=$(echo "$K" | jq -r '.accessKeyId')
-      KS=$(echo "$K" | jq -r '.secretAccessKey')
-      api -X POST "$A/AllowBucketKey" -d "{\"bucketId\":\"$BID\",\"accessKeyId\":\"$KID\",\"permissions\":{\"read\":true,\"write\":false,\"owner\":false}}" >/dev/null
-      for NS in $MISSING; do
-        kubectl -n "$NS" create secret generic cluster-1-backups-ro --from-literal=AWS_ACCESS_KEY_ID="$KID" --from-literal=AWS_SECRET_ACCESS_KEY="$KS"
-      done
-    fi
-    for pair in cluster-2:cluster-3; do
+    for pair in cluster-1:cluster-2 cluster-1:cluster-3 cluster-2:cluster-3; do
       SRC=${pair%%:*}
       NS=${pair##*:}
       if kubectl -n "$NS" get secret "$SRC-backups-ro" >/dev/null 2>&1; then continue; fi

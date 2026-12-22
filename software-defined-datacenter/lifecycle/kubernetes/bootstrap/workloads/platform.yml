@@ -11,9 +11,11 @@
 
 - name: Look for a failover that already happened
   ansible.builtin.shell: |
-    set -o pipefail
-    { kubectl get clusters.postgresql.cnpg.io -A -l bedrockctl.com/db-role=primary -o json 2>/dev/null || echo '{"items":[]}'; } \
-      | jq -r '[.items[] | select(.metadata.name != "cluster-1" or ((.metadata.annotations["cnpg.io/hibernation"] // "") == "on")) | .metadata.namespace + "/" + .metadata.name] | join(" ")'
+    set -euo pipefail
+    crd=$(kubectl get crd clusters.postgresql.cnpg.io --ignore-not-found -o name)
+    [ -n "$crd" ] || exit 0
+    clusters=$(kubectl get clusters.postgresql.cnpg.io -A -l 'bedrockctl.com/db-role in (primary,fenced)' -o json)
+    jq -r '[.items[] | select(.metadata.labels["bedrockctl.com/db-role"] == "fenced" or .metadata.name != "cluster-1" or ((.metadata.annotations["cnpg.io/hibernation"] // "") == "on")) | .metadata.namespace + "/" + .metadata.name] | join(" ")' <<<"$clusters"
   args:
     executable: /bin/bash
   environment:
@@ -25,9 +27,35 @@
   ansible.builtin.assert:
     that: moved_primary.stdout | trim == ""
     fail_msg: >-
-      the primary is no longer cluster-1 ({{ moved_primary.stdout | trim }}). The bootstrap would wait on the fenced
+      a failover started or finished here ({{ moved_primary.stdout | trim }}). The bootstrap would wait on the fenced
       cluster-1 and apply cluster-2.yaml as a replica again, turning the live primary back into a replica of a dead
       cluster. Change one component by applying its manifest instead, as the task guides describe.
+
+- name: Read the Longhorn encryption key already in the cluster
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ kubeconfig }}"
+    kind: Secret
+    namespace: longhorn-system
+    name: longhorn-crypto
+  register: live_longhorn_key
+  no_log: true
+
+- name: Look for the Longhorn key on the controller
+  ansible.builtin.stat:
+    path: "{{ lookup('env', 'HOME') }}/.bedrock/longhorn-crypto-key"
+  register: longhorn_key_file
+
+- name: Stop when the controller and the cluster hold different Longhorn keys
+  when:
+    - longhorn_key_file.stat.exists
+    - live_longhorn_key.resources | length > 0
+    - >-
+      lookup('file', lookup('env', 'HOME') + '/.bedrock/longhorn-crypto-key') | trim
+      != live_longhorn_key.resources[0].data.CRYPTO_KEY_VALUE | b64decode | trim
+  ansible.builtin.fail:
+    msg: >-
+      ~/.bedrock/longhorn-crypto-key is not the key in the longhorn-crypto Secret and nothing was changed. The volumes
+      open with the key in the cluster. Move the file on the controller away and run this again.
 
 - name: Apply namespaces
   kubernetes.core.k8s:

@@ -3,6 +3,24 @@
   hosts: server_init
   become: true
   tasks:
+    - name: Look for etcd data on every server
+      delegate_to: "{{ item }}"
+      ansible.builtin.stat:
+        path: /var/lib/rancher/rke2/server/db/etcd/member
+      loop: "{{ groups['rke2_servers'] }}"
+      register: etcd_data
+
+    - name: Never start a second cluster beside a running one
+      vars:
+        holders: "{{ etcd_data.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+      ansible.builtin.assert:
+        that: holders | length == 0 or inventory_hostname in holders
+        fail_msg: >-
+          {{ inventory_hostname }} has no etcd data but {{ holders | join(', ') }} still runs the cluster, so starting it
+          here would make a second one. Run kubectl delete node for the old {{ inventory_hostname }} if it is still
+          listed, then move {{ holders | first }} to server_init and {{ inventory_hostname }} to server_join in hosts.ini
+          and run this again.
+
     - name: Write RKE2 config (first server)
       ansible.builtin.template:
         src: "{{ playbook_dir }}/../../config/rke2-config.yaml.j2"

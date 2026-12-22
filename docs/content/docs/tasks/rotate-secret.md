@@ -5,7 +5,7 @@ weight: 11
 description: "Change a password or token that a bedrock component reads, and get the component to use it."
 ---
 
-Grafana, NATS, Valkey, Garage and the database application user get their secrets from OpenBao. The rest live in `software-defined-datacenter/declarations/secrets/` as plain Kubernetes Secrets. Both kinds are read when a process starts, so changing one does nothing until the pods that use it restart, and Reloader deliberately does not watch Secrets. The steps differ per component, because some also keep the old value in their own data.
+Grafana, NATS, Valkey, Garage and the database application user get their secrets from OpenBao. The rest live in `software-defined-datacenter/declarations/secrets/` as plain Kubernetes Secrets. Both kinds are read when a process starts, so changing one does nothing until the pods that use it restart. The steps differ per component, because some also keep the old value in their own data.
 
 The bootstrap makes every OpenBao value once and keeps a copy on the controller in `~/.bedrock/`. Change the copy too, so a fresh install uses the new value.
 
@@ -132,11 +132,19 @@ The password lives in OpenBao at `apps/failover/observer` and never changes on i
 2. On the current primary:
 
    ```sh
-   kubectl exec -it -n cluster-1 "$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')" -c postgres -- psql -d postgres -c "ALTER ROLE bedrock_observer PASSWORD '<new password>'"
+   kubectl exec -it -n cluster-1 "$(kubectl get cluster cluster-1 -n cluster-1 -o jsonpath='{.status.currentPrimary}')" -c postgres -- psql -d postgres -c "SET log_statement = 'none'" -c "ALTER ROLE bedrock_observer PASSWORD '<new password>'"
    ```
 
 The observers and the verifier read the file again on every connection and the Secrets Store driver refreshes it within two minutes. Until then postgres refuses their login. A refused login proves postgres answered, so an observer abstains and never votes down. The delayed replica keeps the old password until it replays the change.
 
 ## Longhorn encryption key
 
-Do not rotate `longhorn-crypto` on a running tenant. Every encrypted volume is unlocked with this key, so changing it leaves existing volumes unable to attach. The bootstrap makes it once, keeps it in `~/.bedrock/longhorn-crypto-key` and reuses the value already in the cluster on every later run.
+Do not rotate `longhorn-crypto` on a running tenant. Every encrypted volume is unlocked with this key, so changing it leaves existing volumes unable to attach. The bootstrap makes it once and writes it to `~/.bedrock/longhorn-crypto-key` and to the Secret. On every later run the key in the cluster is the one that counts. If the file on the controller holds another key, the run stops before it changes anything.
+
+To take the key off the controller, save a copy somewhere safe first. Without one the Secret is the only copy left, and losing it loses every encrypted volume.
+
+```sh
+make remove-longhorn-key
+```
+
+It refuses unless the Secret holds the same key. A later run uses the Secret and does not write the file again.

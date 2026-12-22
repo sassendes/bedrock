@@ -16,7 +16,7 @@ All buckets are created by the `garage-init` Job in `software-defined-datacenter
 | `loki-data` | Loki chunks and index | Read and write | `loki-data` in `observability` |
 | `tempo-data` | Tempo trace blocks | Read and write | `tempo-data` in `observability` |
 
-With the clusters in the repository, that means one `-backups` bucket per database cluster, plus `cluster-1-backups-ro` handed to each replica cluster.
+With the clusters in the repository, that means one `-backups` bucket per database cluster, plus one read-only key per replica cluster for the primary's archive. The Secret has the same name in every namespace, `cluster-1-backups-ro`, and the key behind it is its own: in Garage it is called `cluster-1-backups-ro-<namespace>`. Remaking the key of one namespace never touches another.
 
 ## Endpoint
 

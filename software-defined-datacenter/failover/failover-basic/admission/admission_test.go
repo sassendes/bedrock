@@ -500,6 +500,17 @@ func TestAdmissionAgainstARealAPIServer(t *testing.T) {
 		denied(t, "fencing the delayed replica", w.patchCluster("cluster-3", 1, map[string]any{"metadata": map[string]any{"annotations": map[string]any{"cnpg.io/reconciliationLoop": "disabled"}}}), "only the approved dead primary may be fenced")
 	})
 
+	t.Run("a fence only goes on and no other annotation moves", func(t *testing.T) {
+		w.approve(good(1))
+		note := func(an map[string]any) map[string]any {
+			return map[string]any{"metadata": map[string]any{"annotations": an}}
+		}
+		denied(t, "half a fence", w.patchCluster("cluster-1", 1, note(map[string]any{"cnpg.io/hibernation": "on"})), "a fence sets reconciliationLoop to disabled")
+		denied(t, "a fence with another value", w.patchCluster("cluster-1", 1, note(map[string]any{"cnpg.io/hibernation": "off", "cnpg.io/reconciliationLoop": "disabled"})), "a fence sets reconciliationLoop to disabled")
+		denied(t, "another annotation on the target", w.patchCluster("cluster-1", 1, note(map[string]any{"cnpg.io/fencedInstances": "[]"})), "no annotation but the epoch and the fence")
+		denied(t, "another annotation on the candidate", w.patchCluster("cluster-2", 1, note(map[string]any{"cnpg.io/skipEmptyWalArchiveCheck": "enabled"})), "no annotation but the epoch and the fence")
+	})
+
 	t.Run("the decider touches nothing in spec.replica but enabled and source", func(t *testing.T) {
 		w.approve(good(1))
 		denied(t, "dropping the apply delay", w.patchCluster("cluster-3", 1, map[string]any{"spec": map[string]any{"replica": map[string]any{"minApplyDelay": nil}}}), "nothing else in spec.replica")

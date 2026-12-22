@@ -33,10 +33,8 @@ These labels pick which pods a rule applies to.
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-verifier` | The verifier | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-checker` | The checker | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
 | `bedrock-failover` | `app.kubernetes.io/name: bedrock-decider` | The deciders | `software-defined-datacenter/declarations/failover/failover-basic/netpol.yaml` |
-| `observability` | `app: influxdb` | InfluxDB | `observability.yaml` |
 | `node-agents` | `app: alloy` | Alloy | `node-agents.yaml` |
 | `falco` | `app: falco` | Falco | `falco.yaml` |
-| `reloader` | `app: reloader` | Reloader | `reloader.yaml` |
 | `prometheus-operator` | `app.kubernetes.io/name: prometheus-operator` | The Prometheus operator | `prometheus-operator.yaml` |
 | `cnpg-system` | `app.kubernetes.io/name: cloudnative-pg` | The CloudNativePG operator | `cnpg-sys.yaml` |
 | `kyverno` | `app.kubernetes.io/component` (`admission-controller`, `background-controller`, `cleanup-controller`, `reports-controller`) | The four Kyverno controllers | `kyverno.yaml` |

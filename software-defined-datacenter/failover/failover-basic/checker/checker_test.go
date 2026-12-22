@@ -50,7 +50,7 @@ type setup struct {
 	round    bool
 	lease    bool
 	votes    bool
-	fencing  bool
+	openAt   store.Step
 	stallFor time.Duration
 	oneSlot  bool
 	leaseFor int32
@@ -119,8 +119,8 @@ func run(t *testing.T, s setup) result {
 			}
 		}
 	}
-	if s.fencing {
-		c := &store.Claim{Target: "cluster-1/cluster-1", Epoch: 1, State: store.ClaimOpen, Step: store.StepFencing, Times: map[string]string{}}
+	if s.openAt != "" {
+		c := &store.Claim{Target: "cluster-1/cluster-1", Epoch: 1, State: store.ClaimOpen, Step: s.openAt, Times: map[string]string{}}
 		if err := st.Open(ctx, c, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -200,9 +200,18 @@ func TestLostQuorumAndUpDatabaseHalts(t *testing.T) {
 func TestNeverHaltsAFailoverPastTheFence(t *testing.T) {
 	s := healthyPath()
 	s.stallFor = time.Minute
-	s.fencing = true
+	s.openAt = store.StepFencing
 	if r := run(t, s); r.halt != 0 {
 		t.Fatalf("halted a failover that already started fencing: %+v", r)
+	}
+}
+
+func TestARunWaitingOnlyForAFollowerDoesNotMuteTheChecker(t *testing.T) {
+	s := healthyPath()
+	s.stallFor = time.Minute
+	s.openAt = store.StepFlipped
+	if r := run(t, s); r.halt != 1 {
+		t.Fatalf("the clients already moved, only a repoint is left, and the checker stayed quiet: %+v", r)
 	}
 }
 

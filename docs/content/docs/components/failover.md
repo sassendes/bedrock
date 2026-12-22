@@ -51,7 +51,7 @@ A signature is valid only if it covers this round's challenge, names the observe
 | Login refused (wrong password or a `pg_hba` reject) | Refused with SQLSTATE class 28 | No | Abstain. Postgres answered, so it is alive. The observer never asks the others |
 | Not reachable | No connection | No | Asks the other observers first |
 
-The heartbeat table, the key table, `bedrock_prove` and `bedrock_receiver` are in `software-defined-datacenter/failover/failover-basic/observe/heartbeat.sql`, in their own `bedrock` schema owned by the superuser. They are not in `public` on purpose: the application user owns its database, and with it the `public` schema, so it could drop anything there and blind the controller. The bootstrap loads them into the cluster-1 primary on every deploy and moves any older copy out of `public`. The replica clusters receive them through replication.
+The heartbeat table, the key table, `bedrock_prove`, `bedrock_receiver` and the `pgcrypto` extension it signs with are in `software-defined-datacenter/failover/failover-basic/observe/heartbeat.sql`, in their own `bedrock` schema owned by the superuser. They are not in `public` on purpose: the application user owns its database, and with it the `public` schema, so it could drop anything there and blind the controller. The bootstrap loads them into the cluster-1 primary on every deploy and moves any older copy out of `public`. The replica clusters receive them through replication.
 
 The observers and the verifier read the observer password from OpenBao through the Secrets Store CSI driver and read the file again on every connection, so a changed password is picked up without a restart. See [rotate a secret]({{< relref "/docs/tasks/rotate-secret" >}}).
 
@@ -90,7 +90,7 @@ For each primary, the verifier counts the node votes and asks four witnesses:
 |---|---|---|---|
 | Replicas | Every replica cluster (cluster-2, cluster-3) reports its stream from the primary gone or older than 10 seconds. The dead cluster's own standbys are never asked: a live one means CloudNativePG promotes it, a dead one died with the cluster | Any of them streams | None can be reached |
 | Instance manager | `/readyz` on port 8000 answers anything but 200, over TLS checked against the `pki_db` intermediate | `/readyz` answers 200 | It cannot be reached |
-| Kubelet | The postgres container is terminated, waiting or not Ready, read from the pod status in the API | The container is running and Ready | The node is not Ready, so its report is stale |
+| Kubelet | The postgres container is terminated, waiting or not Ready, read from the pod status in the API, or its node has not reported for 60 seconds | The container is running and Ready | The node is not Ready for any other reason or for a shorter time, so its report is stale |
 | API | CloudNativePG recorded the instance as not primary | It recorded it as primary | Nothing is recorded |
 
 The kubelet is read through the API and never through the kubelet proxy, because the permission to use that proxy also allows running commands in pods.
@@ -102,7 +102,13 @@ The kubelet is read through the API and never through the kubelet proxy, because
 | Contradiction | A valid signature while 3 witnesses say dead. Nothing acts, a person is paged |
 | Unknown | Anything else. Nothing acts |
 
-A silent witness never counts as dead. A dead node therefore leaves the kubelet and the instance manager silent, and the outcome stays unknown: a dead node is handled by CloudNativePG inside cluster-1, not by this controller.
+A silent witness never counts as dead, with one exception: a node that has stopped reporting for 60 seconds is dark, and dark means dead. The kubelet witness then says dead, which gives the third witness when a whole zone is lost. One dead node is still CloudNativePG's job: it promotes a standby on another node, the primary moves and the run closes. This controller acts when no standby is left to promote.
+
+A node that is Ready false but still reports is not dark. Its kubelet answers, so it stays silent here and holds the fence.
+
+The observers on a dark node lose their vote, so the majority is counted over the nodes that still report. The API server only answers on the side that holds etcd's quorum, so the side that was cut off can never decide.
+
+This is a choice. A zone that is only cut off and still running looks the same as a dead one. Clients stuck on its side can keep writing to cluster-1 until it comes back, and those writes are lost. cluster-1 stays fenced and its pods stay marked for deletion, so they are killed when the nodes return.
 
 If two different instances sign as primary in two consecutive rounds, the verifier pages a split brain. One round of it is normal during a switchover.
 
@@ -142,17 +148,19 @@ The decider opens a run by writing `claim-<namespace>.<name>`. Writing it is a c
 
 | Step | The decider | It moves on when |
 |---|---|---|
-| Claimed | Waits for the verifier's approval | The approval is valid for this epoch and instance, and the verifier is still closing rounds. The step is saved as Fencing before cluster-1 is touched |
-| Fencing | Sets `cnpg.io/reconciliationLoop: disabled`, `cnpg.io/hibernation: "on"` and `bedrockctl.com/db-role: fenced` on cluster-1 in one write, deletes its instance pods and scales its poolers to 0 | No instance pod exists, every pooler of cluster-1 is at 0 instances and every node that ran an instance has been Ready without a break since before the claim |
+| Claimed | Waits for the verifier's approval | The approval is valid for this epoch and instance, the verifier is still closing rounds and the fence can finish: every node that ran an instance is Ready or dark. The step is saved as Fencing before cluster-1 is touched |
+| Fencing | Sets `cnpg.io/reconciliationLoop: disabled`, `cnpg.io/hibernation: "on"` and `bedrockctl.com/db-role: fenced` on cluster-1 in one write, deletes its instance pods and scales its poolers to 0 | Every pooler of cluster-1 is at 0 instances and every node that ran an instance is either dark, with its pod marked for deletion, or has been Ready without a break since before the claim with no instance pod left on it |
 | Fenced | Checks the fence again, then sets `spec.replica.enabled: false` on cluster-2 | The fence still holds and the patch is applied |
-| Promoting | Waits for cluster-2 | cluster-2 is healthy, or after 5 minutes with a page, since cluster-1 is fenced |
-| Promoted | Points every follower's `spec.replica.source` at cluster-2 | Done for every follower, each one that cannot be moved is paged |
-| Repointed | Points every `ExternalName` Service labelled `bedrockctl.com/points-at` in the `-flip-namespaces` at cluster-2's pooler | Done. A flip namespace that does not exist is skipped, so with none the step passes at once. A namespace that exists with no labelled Service fails the step and pages. A retry after a crash counts the Services this run already moved, recognised by the new label, the approved host and this epoch |
-| Flipped | Closes the claim | |
+| Promoting | Waits for cluster-2's new primary and not for its standbys | The new primary is Ready and has signed a committed write, or cluster-2 is healthy. After 5 minutes it moves on anyway, since cluster-1 is fenced, and pages until the new primary is up |
+| Promoted | Points every `ExternalName` Service labelled `bedrockctl.com/points-at` in the `-flip-namespaces` at cluster-2's pooler | Done. A flip namespace that does not exist is skipped, so with none the step passes at once. A namespace that exists with no labelled Service fails the step and pages. A retry after a crash counts the Services this run already moved, recognised by the new label, the approved host and this epoch |
+| Flipped | Points every follower's `spec.replica.source` at cluster-2 | Done for every follower. One that cannot be moved pages and is tried again every second, with the clients already on cluster-2. One that no longer exists is skipped |
+| Repointed | Closes the claim | |
+
+For about a minute after the promotion cluster-2 can run with no standby of its own, while CloudNativePG rebuilds them on the new timeline.
 
 The poolers go to 0 so nothing can reach cluster-1 if someone removes the fence by hand later. A client that connects to `cluster-1-pooler-rw` directly instead of `postgres-rw` finds no pgbouncer. They are scaled and never deleted, so a rejoin only scales them back.
 
-The list of nodes the fence is verified on is taken when the claim opens and taken again when the step is saved as fencing, since reconciliation is still on in between and an instance pod can move to another node. A fence is verified on node readiness, not only on the pod list. A pod that was force deleted while its node was away may still run there when the node returns, so any Ready transition after the claim fails the fence. A fence that does not verify within a minute halts the run and pages. Because the step is saved before the fence starts, a run never closes with cluster-1 half fenced. A cluster that carries a fence annotation with no open or halted run behind it pages.
+The list of nodes the fence is verified on is taken when the claim opens and taken again when the step is saved as fencing, since reconciliation is still on in between and an instance pod can move to another node. The nodes are checked before cluster-1 is touched. If one came back after the claim opened, the run closes and the next one starts clean. If one is not Ready but still reports, the decider holds and pages. A fence is verified on node readiness, not only on the pod list. A pod that was force deleted while its node was away may still run there when the node returns, so any Ready transition after the claim fails the fence. A fence that does not verify within a minute halts the run and pages. A halted run waits for a person: once the cause is fixed, delete the `claim-<namespace>.<name>` ConfigMap in `bedrock-failover`. The controller never claims a cluster that is already fenced, so finish that failover by hand. Because the step is saved before the fence starts, a run never closes with cluster-1 half fenced. A cluster that carries a fence annotation with no open or halted run behind it pages.
 
 The verifier approves a run only when all of these hold:
 
@@ -174,7 +182,7 @@ The 12 seconds assume Garage hands over each WAL segment faster than that. If it
 
 The approval names the candidate and the host `postgres-rw` may point at. A revoked or closed approval names neither.
 
-Until the fence starts, the run ends without a fence when a fresh up arrives, the verifier revokes, the checker halts, or CloudNativePG has moved the primary to another instance. After the fence starts, the old primary cannot sign, so the approval stands and the run is finished.
+Until the fence starts, the run ends without a fence when a fresh up arrives, the verifier revokes, the checker halts, or CloudNativePG has moved the primary to another instance. A claim that gets no approval within 5 minutes closes too, since nothing was touched. If cluster-1 still looks dead the decider opens the next one by itself, and it pages from the first timeout until the run goes through or the database comes back. A timed out claim does not count toward the cooldown or the hourly cap. After the fence starts, the old primary cannot sign, so the approval stands and the run is finished.
 
 The decider also refuses to act on an approval once the verifier has stopped closing rounds for 15 seconds, measured on its own clock and from the round's issue time.
 
@@ -190,7 +198,7 @@ The decider has the permissions to fence and promote. Admission decides when it 
 | `bedrock-vote-owner` | An observer writes only `vote-<its node>-<its slot>`, with matching `node` and `slot` inside, and never deletes |
 | `bedrock-court-writers` | Only the verifier writes `bedrock-round` and `bedrock-approvals`, only the checker writes `bedrock-checker`, only an observer writes `vote-*`, only the decider writes `claim-*`, Kyverno writes nothing here, and none of them writes anything else here |
 | `bedrock-decider-holds-lease` | A decider write comes from the pod that holds the Lease, and its only ConfigMaps are claims |
-| `bedrock-decider-approved` | A cluster or Service write carries an epoch with a valid approval. A cluster write changes `spec.replica.enabled` and `spec.replica.source` and nothing else, and never turns a cluster into a replica. Only the cluster an approval names in `.candidate` is promoted. Only the approved target whose current primary is the approved instance is fenced. Only a follower is repointed. The only label a decider changes is `bedrockctl.com/db-role`: to `primary` only in the write that promotes, and to `fenced` only in the write that fences. A promotion that does not set `primary` is refused, and so is a write that changes the label alone. `postgres-rw` may only point at the approval's `.host`, which must end in `.svc.cluster.local`. A missing key denies. A pod delete targets an instance pod of a cluster with a valid approval. A pooler write only scales a pooler of the approved dead primary to 0 and changes nothing else in it |
+| `bedrock-decider-approved` | A cluster or Service write carries an epoch with a valid approval. A cluster write changes `spec.replica.enabled` and `spec.replica.source` and nothing else, and never turns a cluster into a replica. Only the cluster an approval names in `.candidate` is promoted. Only the approved target whose current primary is the approved instance is fenced. A fence sets both fence annotations to their one fixed value, and a decider can never take them off. No other annotation changes but the epoch. Only a follower is repointed. The only label a decider changes is `bedrockctl.com/db-role`: to `primary` only in the write that promotes, and to `fenced` only in the write that fences. A promotion that does not set `primary` is refused, and so is a write that changes the label alone. `postgres-rw` may only point at the approval's `.host`, which must end in `.svc.cluster.local`. A missing key denies. A pod delete targets an instance pod of a cluster with a valid approval. A pooler write only scales a pooler of the approved dead primary to 0 and changes nothing else in it |
 | `bedrock-failover-pods` | A pod in `bedrock-failover` runs only the `bedrock-failover` image pinned by digest, with cpu and memory limits. This lives in the API server and not in Kyverno, so the controller's pods can always be recreated even while Kyverno is down |
 | `bedrock-checker-halt` | While the checker holds any primary, every decider write to clusters, pods and Services is refused |
 
@@ -211,7 +219,7 @@ Awake, it calls the primary's `/readyz` itself:
 | Up | Writes `<target>.halt: "true"` to `bedrock-checker`. Admission blocks every decider action, the verifier revokes, the decider closes its claim. No page, a healthy database needs nobody |
 | Down | Pages a person, because the normal path cannot act |
 
-It never halts once a fence has started, because finishing a run is safer than stopping half way. A halt on any primary holds every primary, because admission reads the halt flags as one set.
+It never halts between the start of a fence and the moment the clients have moved, because finishing a run is safer than stopping half way. A run that only waits to repoint a broken follower does not hold it back. A halt on any primary holds every primary, because admission reads the halt flags as one set.
 
 Its quorum check accepts votes carrying the current challenge or the one before it, so the normal gap between a round rotating and the observers' next probe never wakes it.
 
@@ -276,7 +284,8 @@ Every value is a flag on the binary. The defaults are the values in use.
 | `-cap-count`, `-cap-window` | decider | 1, 1h | Failovers allowed per window, all primaries together |
 | `-brake-count` | decider | 2 | Primaries suspect at once that stop every decision |
 | `-max-abstain` | decider | 1 | Abstaining or silent nodes tolerated |
-| `-claim-timeout` | decider | 5m | A run not fenced within this halts |
+| `-dark-after` | decider, verifier | 60s | A node that stopped reporting for this long counts as dead and loses its vote |
+| `-claim-timeout` | decider | 5m | A claim with no approval after this long closes, pages and is tried again |
 | `-fence-verify-timeout` | decider | 1m | A fence not verified within this halts |
 | `-promote-timeout` | decider | 5m | How long to wait for the promoted cluster to be healthy |
 | `-round-stale` | decider, checker | 15s | The verifier counts as stalled after this |
@@ -314,6 +323,7 @@ All four parts serve `/metrics` and `/healthz` on port 9090. `/healthz` returns 
 | `bedrock_failover_state` | Alive, suspect or dead, per primary |
 | `bedrock_failover_votes` | Up, down and abstain counts, per primary |
 | `bedrock_failover_claim_open` | Open runs and their step |
+| `bedrock_failover_watched` | The namespace of every cluster the controller watches. A fenced or `unmanaged` one is not in it |
 | `bedrock_failover_leader` | 1 on the decider that leads |
 | `bedrock_checker_active`, `bedrock_checker_halt` | Whether the checker is awake and halting, per primary |
 
@@ -333,12 +343,13 @@ Each rule was written as a TLA+ model and checked with TLC before it was coded. 
 | `Candidate` | Only a ready live replica with no apply delay is promoted, and only what the verifier checked. Fence, promote and flip are bound to the approval. A candidate is never promoted while its replay could still move |
 | `HalfFence` | The run is saved as fencing before the fence starts, so a half done fence is never orphaned |
 | `Signer` | A signature counts for the cluster it names, never a sibling sharing the system identifier |
-| `Decider` | The claim steps, and a force deleted pod on a node that comes back never leaves two primaries |
+| `Decider` | The claim steps, and a force deleted pod on a node that comes back never leaves two primaries. That holds when the fence saw every node. The `DeciderDark` variants cover a promotion over a dark node, where a second primary can run until the node returns and is stopped then. They were added after the code and have not been run with TLC yet |
 | `Exchange`, `Fallback` | The observer exchange, and how observers hand over when quorum is lost |
 
 ## What it does not do
 
 - It does not handle a bad `DROP`, `DELETE` or `UPDATE`. Pausing cluster-3's replay and rolling it forward is done by a person.
-- It does not handle a dead node. CloudNativePG promotes a standby inside cluster-1.
+- It does not handle one dead node while cluster-1 still has a standby. CloudNativePG promotes that standby inside cluster-1.
+- It does not save writes made on the wrong side of a cut. A dark zone counts as dead.
 - It does not add a live replica after a failover. cluster-1 stays fenced and there is no live replica left, so `BedrockNoLiveReplica` pages and a person runs `make add-replica REPLICA=<new name>`. The new replica streams from the current primary, and every other replica is prepared to follow it if it is promoted later.
 - It does not fail over a primary that is alive but not writing. It pages.

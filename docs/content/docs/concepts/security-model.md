@@ -25,7 +25,7 @@ Default deny everywhere, flows pinned on both sides and no exposed ports. See [n
 
 ## Identity and access
 
-No component has wildcard RBAC. Default service accounts do not mount API tokens. kube-state-metrics, Grafana's sidecar and Reloader have no access to Secrets. The database replicas read the primary's backups with a read-only key, so a compromised replica cannot delete them. PostgreSQL's superuser cannot log in over the network, and every database client must use TLS.
+No component has wildcard RBAC. Default service accounts do not mount API tokens. kube-state-metrics and Grafana's sidecar have no access to Secrets. The database replicas read the primary's backups with a read-only key, so a compromised replica cannot delete them. PostgreSQL's superuser cannot log in over the network, and every database client must use TLS.
 
 ## Runtime
 

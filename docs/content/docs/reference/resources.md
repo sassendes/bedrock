@@ -66,12 +66,6 @@ All run at `bedrock-data`.
 | Alloy | `alloy` | 50m, 128Mi | 500m, 256Mi |
 | node-exporter | `node-exporter` | 50m, 32Mi | 200m, 128Mi |
 
-## Reloader
-
-| Workload | Container | Requests | Limits |
-|---|---|---|---|
-| Reloader | `reloader` | 10m, 64Mi | 200m, 128Mi |
-
 ## Event buses
 
 These run only when turned on. All run at `bedrock-workload`.

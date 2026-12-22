@@ -7,7 +7,7 @@
 <text x="202" y="111.0" font-size="14" fill="#b6bec8">NATS JetStream · Valkey with Sentinel · Kafka on Strimzi</text>
 <rect x="32" y="144" width="736" height="56" rx="10" fill="#171b21" stroke="#2f353e" stroke-width="1.2"/>
 <text x="52" y="177.0" font-size="15" font-weight="600" fill="#e6edf3">Observability</text>
-<text x="202" y="177.0" font-size="14" fill="#b6bec8">Prometheus · Alertmanager · Loki · Tempo · Alloy · Grafana · InfluxDB</text>
+<text x="202" y="177.0" font-size="14" fill="#b6bec8">Prometheus · Alertmanager · Loki · Tempo · Alloy · Grafana</text>
 <rect x="32" y="210" width="736" height="56" rx="10" fill="#1a1f26" stroke="#2f353e" stroke-width="1.2"/>
 <text x="52" y="243.0" font-size="15" font-weight="600" fill="#e6edf3">Data</text>
 <text x="202" y="243.0" font-size="14" fill="#b6bec8">CloudNativePG with failover-basic · Garage S3 · OpenBao with its own PKI</text>
@@ -27,5 +27,4 @@
 <text x="853.0" y="297.0" font-size="15" font-weight="600" fill="#e6edf3" text-anchor="middle">Runtime</text>
 <text x="853.0" y="319.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">Falco on</text>
 <text x="853.0" y="341.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">every node</text>
-<text x="853.0" y="385.0" font-size="13" font-weight="400" fill="#b6bec8" text-anchor="middle">Reloader</text>
 </svg>

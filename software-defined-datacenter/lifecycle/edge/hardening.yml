@@ -107,6 +107,9 @@
       ansible.builtin.command: sshd -t
       changed_when: false
 
+    - name: Use the SSH config now, before any task that can fail
+      ansible.builtin.meta: flush_handlers
+
     - name: Network and kernel parameters
       ansible.builtin.copy:
         dest: /etc/sysctl.d/60-bedrock-edge.conf

@@ -1,19 +1,17 @@
 - name: Apply Loki stack
+  tags: [config]
   ansible.builtin.command: kubectl apply -f {{ declarations }}/observability/loki/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
 - name: Apply Tempo
+  tags: [config]
   ansible.builtin.command: kubectl apply -f {{ declarations }}/observability/tempo/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
 
-- name: Apply InfluxDB
-  ansible.builtin.command: kubectl apply -f {{ declarations }}/observability/influxdb/
-  environment:
-    KUBECONFIG: "{{ kubeconfig }}"
-
 - name: Apply Prometheus scrape configs + exporters
+  tags: [config]
   ansible.builtin.command: kubectl apply -f {{ declarations }}/observability/prometheus/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
@@ -38,3 +36,24 @@
   ansible.builtin.command: kubectl apply -f {{ declarations }}/observability/falco/
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
+
+- name: Restart what reads its config only at startup, only when that config changed
+  tags: [config]
+  ansible.builtin.shell: |
+    set -euo pipefail
+    sha=$(kubectl -n {{ item.namespace }} get configmap {{ item.configmap }} -o json | jq -cS '.data' | sha256sum | cut -d' ' -f1)
+    kubectl -n {{ item.namespace }} patch {{ item.workload }} --type merge \
+      -p "{\"spec\":{\"template\":{\"metadata\":{\"annotations\":{\"bedrockctl.com/config-sha256\":\"$sha\"}}}}}"
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: "{{ kubeconfig }}"
+  register: config_restart
+  changed_when: "'no change' not in config_restart.stdout"
+  loop:
+    - { namespace: node-agents, workload: daemonset/alloy, configmap: alloy-config }
+    - { namespace: observability, workload: statefulset/loki, configmap: loki-config }
+    - { namespace: observability, workload: statefulset/tempo, configmap: tempo-config }
+    - { namespace: observability, workload: deployment/blackbox-exporter, configmap: blackbox-exporter }
+  loop_control:
+    label: "{{ item.workload }}"

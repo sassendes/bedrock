@@ -153,13 +153,20 @@ spec:
             summary: "CRITICAL replication lag: {{ $labels.namespace }}/{{ $labels.pod }}"
             description: "Replica {{ $value | humanize }}s behind, may be unusable for failover."
         - alert: CNPGInstanceDown
-          expr: cnpg_collector_up == 0
+          expr: |
+            max by (namespace, pod) (cnpg_collector_up) == 0
+            or
+            (
+              max by (namespace, pod) (label_replace(kube_persistentvolumeclaim_info{persistentvolumeclaim=~".+-[0-9]+"}, "pod", "$1", "persistentvolumeclaim", "(.*)"))
+              unless on (namespace, pod) cnpg_collector_up
+              and on (namespace) max by (namespace) (label_replace(bedrock_failover_watched, "namespace", "$1", "cluster_namespace", "(.*)"))
+            )
           for: 3m
           labels:
             severity: critical
           annotations:
             summary: "cnpg instance down: {{ $labels.namespace }}/{{ $labels.pod }}"
-            description: "cnpg metrics collector unreachable for 3 minutes."
+            description: "the instance has a volume and no metrics for 3 minutes. it is down or its pod is gone."
         - alert: CNPGDelayedReplicaStuck
           expr: cnpg_pg_replication_lag > 600 and on (namespace, pod) cnpg_pg_settings_setting{name="recovery_min_apply_delay"} > 0
           for: 10m
@@ -319,7 +326,7 @@ spec:
     - name: platform-monitoring.rules
       rules:
         - alert: LonghornVolumeDegraded
-          expr: longhorn_volume_robustness == 2
+          expr: longhorn_volume_robustness{state="degraded"} == 1
           for: 10m
           labels:
             severity: warning
@@ -327,7 +334,7 @@ spec:
             summary: "longhorn volume {{ $labels.volume }} degraded"
             description: "volume {{ $labels.volume }} ({{ $labels.pvc_namespace }}/{{ $labels.pvc }}) has lost replicas and is rebuilding or running with fewer copies than configured."
         - alert: LonghornVolumeFaulted
-          expr: longhorn_volume_robustness == 3
+          expr: longhorn_volume_robustness{state="faulted"} == 1
           for: 1m
           labels:
             severity: critical

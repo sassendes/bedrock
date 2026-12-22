@@ -157,13 +157,17 @@ func (w *World) SetStatus(name string, phase string, ready int64) {
 }
 
 func (w *World) SetNodeReady(name string, ready bool, at time.Time) {
-	n, err := w.Kube.CoreV1().Nodes().Get(context.Background(), name, metav1.GetOptions{})
-	if err != nil {
-		panic(err)
-	}
 	st := corev1.ConditionTrue
 	if !ready {
 		st = corev1.ConditionUnknown
+	}
+	w.SetNodeStatus(name, st, at)
+}
+
+func (w *World) SetNodeStatus(name string, st corev1.ConditionStatus, at time.Time) {
+	n, err := w.Kube.CoreV1().Nodes().Get(context.Background(), name, metav1.GetOptions{})
+	if err != nil {
+		panic(err)
 	}
 	n.Status.Conditions = []corev1.NodeCondition{{Type: corev1.NodeReady, Status: st, LastTransitionTime: metav1.NewTime(at)}}
 	if _, err := w.Kube.CoreV1().Nodes().Update(context.Background(), n, metav1.UpdateOptions{}); err != nil {

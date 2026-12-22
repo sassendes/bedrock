@@ -113,6 +113,7 @@ A database namespace is any namespace labelled `bedrockctl.com/database: "true"`
 | OpenBao | OpenBao (API and raft) | 8200, 8201 |
 | The nodes | OpenBao | 8200 |
 | OpenBao CSI provider | OpenBao | 8200 |
+| Blackbox exporter | OpenBao (its certificate) | 8200 |
 | OpenBao | Kubernetes API (TokenReview) | any |
 | OpenBao | PostgreSQL instances in cluster-1, cluster-2 and cluster-3 (role management) | 5432 |
 | CSI driver, OpenBao CSI provider | Kubernetes API | any |
@@ -129,7 +130,7 @@ A database namespace is any namespace labelled `bedrockctl.com/database: "true"`
 
 | From | To | Port |
 |---|---|---|
-| Kyverno, prometheus-operator, Longhorn, Strimzi, Reloader, Alloy, kube-state-metrics | Kubernetes API | any |
+| Kyverno, prometheus-operator, Longhorn, Strimzi, Alloy, kube-state-metrics | Kubernetes API | any |
 
 ## Cluster services in kube-system
 

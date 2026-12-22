@@ -9,9 +9,9 @@ In this tutorial you deploy a complete bedrock tenant on your machines, check th
 
 ## What you need
 
-- **3 virtual machines minimum**, each with at least 4 vCPU, 12 GB of RAM and 200 GB of disk, and more RAM if you turn on event buses.
+- **5 virtual machines minimum**, each with at least 4 vCPU, 12 GB of RAM and 200 GB of disk, and more RAM if you turn on event buses.
 - **SSH access** to each machine with a key, for a user that has passwordless `sudo`.
-- **A controller**: any Linux machine that can reach every node over SSH and reach GitHub, since the bootstrap downloads the bundled operators on the controller. Your laptop works.
+- **A controller**: any Linux machine that can reach every node over SSH and reach GitHub and `dl.k8s.io`, since the bundled operators and `kubectl` are downloaded on the controller. Your laptop works.
 - **Network access** from the nodes to GitHub and the container registries, to download releases and images.
 
 ## Get the code
@@ -24,7 +24,7 @@ cd bedrock
 sudo ./software-defined-datacenter/lifecycle/kubernetes/dependencies/ansible_deps.sh
 ```
 
-This installs Ansible, the Python Kubernetes client and the `kubernetes.core` collection.
+This installs Ansible, the Python Kubernetes client, the `kubernetes.core` collection and a checksum verified `kubectl` if the controller has none.
 
 ## Describe your machines
 
@@ -74,7 +74,7 @@ The bootstrap prepares the nodes, installs RKE2, then installs everything else l
 2. **Admission.** Namespaces, priority classes and Kyverno with its policies, so every later pod is checked.
 3. **Storage.** Longhorn, then Garage and its buckets.
 4. **Databases.** cluster-1, its first backup, then the replica clusters restored from that backup.
-5. **Services.** Monitoring, logging, alerting, dashboards, Falco and Reloader.
+5. **Services.** Monitoring, logging, alerting, dashboards and Falco.
 6. **Policy.** The network policies last, followed by a check that every namespace has one.
 
 On a slow connection the first run spends a long time pulling images. If it stops on a timeout, run `make deploy` again. The bootstrap is safe to run more than once and continues from where the cluster is.

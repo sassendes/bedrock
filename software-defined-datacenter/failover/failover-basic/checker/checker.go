@@ -189,14 +189,15 @@ func (c *Checker) brokenPath(ctx context.Context, now time.Time) ([]string, erro
 	return why, nil
 }
 
-// midFailover is true once a fence has started: from there finishing is safer than stopping.
+// midFailover is true once a fence has started: from there finishing is safer than stopping. It ends when the
+// clients have moved, because a repoint can be retried for as long as a follower is broken.
 func (c *Checker) midFailover(ctx context.Context) (bool, error) {
 	claims, err := c.store.ListClaims(ctx)
 	if err != nil {
 		return false, err
 	}
 	for _, cl := range claims {
-		if cl.State == store.ClaimOpen && cl.Step != store.StepClaimed {
+		if cl.State == store.ClaimOpen && cl.Step != store.StepClaimed && cl.Step != store.StepFlipped {
 			return true, nil
 		}
 	}

@@ -19,7 +19,6 @@ spec:
         - http://prometheus-operated.observability.svc:9090/-/healthy
         - http://garage.garage.svc:3903/health
         - http://tempo.observability.svc:3200/ready
-        - http://influxdb.observability.svc:8181/health
 ---
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
@@ -39,3 +38,4 @@ spec:
         - kubernetes.default.svc:443
         - kyverno-svc.kyverno.svc:443
         - cnpg-webhook-service.cnpg-system.svc:443
+        - openbao.openbao.svc:8200

@@ -198,6 +198,25 @@ func TestTwoDeadWitnessesAreNotEnough(t *testing.T) {
 	}
 }
 
+func TestALostZoneIsApprovedByTheNodesThatAreLeft(t *testing.T) {
+	c := newCourt(t)
+	c.v.standby = func(context.Context, discovery.Member) (observe.Standby, error) {
+		return observe.Standby{ReplayLSN: c.replay}, nil
+	}
+	now := time.Now()
+	for _, n := range []string{"n1", "n2", "n3"} {
+		c.world.SetNodeReady(n, false, now.Add(-2*time.Minute))
+	}
+	r := c.tick()
+	c.claim(1)
+	c.downs(r.Challenge, "n4", "n5")
+	c.dead(3)
+	c.tick()
+	if a := c.approval(); a.State != store.ApprovalValid {
+		t.Fatalf("2 of 2 nodes that still report say down: %+v", a)
+	}
+}
+
 func TestDownsFromAnOlderRoundDoNotCount(t *testing.T) {
 	c := newCourt(t)
 	old := c.tick()
