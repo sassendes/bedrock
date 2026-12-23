@@ -109,6 +109,7 @@ software-defined-datacenter/            the datacenter bedrock deploys
         preparation/                    node prep and server prep, the machines and the RKE2 cluster
         workloads/                      one file per component, run in the order main.yml lists them
       rotations/                        openbao, grafana and failover rotations with the task files they share
+      upgrades/                         moves the nodes to a new RKE2 version one at a time
       database/                         adding a live replica
       config/                           RKE2 and Cilium config, the audit policy, the inventory example
       dependencies/                     controller setup
@@ -174,6 +175,7 @@ make deploy
 |---|---|
 | `make deploy` | Deploy the cluster |
 | `make teardown` | Remove the cluster |
+| `make upgrade` | Move every node to the pinned RKE2 version |
 | `make add-replica` | Add a database replica |
 | `make rotate-proof-key` | Rotate the proof key |
 

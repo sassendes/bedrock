@@ -10,8 +10,9 @@ description: "Where each part of a tenant lives in the repository."
 | `software-defined-datacenter/lifecycle/kubernetes/bootstrap/` | The bootstrap and the teardown. `bedrock-bootstrap.yml` runs `preparation/node-prep.yml`, then `preparation/server-prep.yml`, then `workloads/main.yml` |
 | `software-defined-datacenter/lifecycle/kubernetes/bootstrap/workloads/` | One task file per component. `main.yml` holds the shared variables and runs them in order |
 | `software-defined-datacenter/lifecycle/kubernetes/rotations/` | Rotations for OpenBao, Grafana and the failover proof key, with the task files they share |
+| `software-defined-datacenter/lifecycle/kubernetes/upgrades/` | The RKE2 upgrade. `rke2.yml` checks every node and saves an etcd snapshot, then runs `rke2-node.yml` on one node at a time |
 | `software-defined-datacenter/lifecycle/kubernetes/database/` | Adding a live replica |
-| `software-defined-datacenter/lifecycle/kubernetes/config/` | The inventory example, the RKE2 configuration template, the RKE2 audit policy and the Cilium configuration |
+| `software-defined-datacenter/lifecycle/kubernetes/config/` | The inventory example, the RKE2 version and its checksum, the RKE2 configuration template, the RKE2 audit policy and the Cilium configuration |
 | `software-defined-datacenter/declarations/platform/` | Namespaces, priority classes and the ValidatingAdmissionPolicy |
 | `software-defined-datacenter/declarations/kyverno/` | Kyverno policies and the admission controller's disruption budget |
 | `software-defined-datacenter/declarations/netpols/` | Cilium network policies, one file per namespace, plus the cluster-wide default deny |

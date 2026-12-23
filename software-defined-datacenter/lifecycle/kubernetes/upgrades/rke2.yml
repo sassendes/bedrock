@@ -1,0 +1,114 @@
+---
+- name: Check every node before anything changes
+  hosts: rke2_nodes
+  become: true
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../config/rke2-version.yml"
+  tasks:
+    - name: Read the node from the API
+      delegate_to: "{{ groups['server_init'][0] }}"
+      ansible.builtin.command:
+        argv:
+          - /var/lib/rancher/rke2/bin/kubectl
+          - --kubeconfig=/etc/rancher/rke2/rke2.yaml
+          - get
+          - node
+          - "{{ ansible_facts['nodename'] | lower }}"
+          - --output=json
+      register: node_raw
+      changed_when: false
+
+    - name: Keep what the checks need
+      vars:
+        node: "{{ node_raw.stdout | from_json }}"
+      ansible.builtin.set_fact:
+        node_version: "{{ node.status.nodeInfo.kubeletVersion }}"
+        node_ready: "{{ node.status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first == 'True' }}"
+        node_cordoned: "{{ node.spec.unschedulable | default(false) }}"
+
+    - name: Every node is Ready
+      ansible.builtin.assert:
+        that: node_ready
+        quiet: true
+        fail_msg: "{{ inventory_hostname }} is not Ready. Fix it first. Nothing was changed."
+
+    - name: No node is cordoned
+      ansible.builtin.assert:
+        that: not node_cordoned
+        quiet: true
+        fail_msg: >-
+          {{ inventory_hostname }} is cordoned. Run kubectl uncordon {{ ansible_facts['nodename'] | lower }} if nobody
+          did that on purpose. Nothing was changed.
+
+    - name: The pinned version is not older and skips no minor version
+      vars:
+        current: "{{ node_version | regex_replace('^v', '') }}"
+        target: "{{ rke2_version | regex_replace('^v', '') }}"
+      ansible.builtin.assert:
+        that:
+          - target is version(current, '>=')
+          - target.split('.')[0] == current.split('.')[0]
+          - target.split('.')[1] | int - current.split('.')[1] | int <= 1
+        quiet: true
+        fail_msg: >-
+          {{ inventory_hostname }} runs {{ node_version }} and cannot go straight to {{ rke2_version }}. Only a newer
+          version at most one minor version ahead is allowed. Nothing was changed.
+
+    - name: Download RKE2 {{ rke2_version }} (checksum verified)
+      when: node_version != rke2_version
+      ansible.builtin.get_url:
+        url: "https://github.com/rancher/rke2/releases/download/{{ rke2_version | urlencode }}/rke2.linux-amd64.tar.gz"
+        dest: /tmp/rke2.linux-amd64.tar.gz
+        checksum: "sha256:{{ rke2_sha256 }}"
+        mode: "0644"
+        timeout: 120
+      register: rke2_dl
+      until: rke2_dl is succeeded
+      retries: 5
+      delay: 10
+
+- name: Snapshot etcd
+  hosts: server_init
+  become: true
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../config/rke2-version.yml"
+  tasks:
+    - name: Save an etcd snapshot on this server
+      when: groups['rke2_nodes'] | map('extract', hostvars, 'node_version') | reject('equalto', rke2_version) | list | length > 0
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/rke2
+          - etcd-snapshot
+          - save
+          - --name=before-{{ rke2_version | regex_replace('[^a-zA-Z0-9.]', '-') }}
+      changed_when: true
+
+- name: Upgrade the servers one at a time
+  hosts: rke2_servers
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../config/rke2-version.yml"
+  vars:
+    rke2_service: rke2-server
+  tasks:
+    - name: Upgrade this server
+      when: node_version != rke2_version
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/rke2-node.yml"
+
+- name: Upgrade the agents one at a time
+  hosts: rke2_agents
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../config/rke2-version.yml"
+  vars:
+    rke2_service: rke2-agent
+  tasks:
+    - name: Upgrade this agent
+      when: node_version != rke2_version
+      ansible.builtin.include_tasks: "{{ playbook_dir }}/rke2-node.yml"

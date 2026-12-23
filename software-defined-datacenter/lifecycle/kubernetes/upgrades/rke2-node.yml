@@ -1,0 +1,69 @@
+- name: Upgrade {{ inventory_hostname }} from {{ node_version }} to {{ rke2_version }}
+  vars:
+    kubectl:
+      - /var/lib/rancher/rke2/bin/kubectl
+      - --kubeconfig=/etc/rancher/rke2/rke2.yaml
+    node_name: "{{ ansible_facts['nodename'] | lower }}"
+  block:
+    - name: Cordon the node
+      delegate_to: "{{ groups['server_init'][0] }}"
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['cordon', node_name] }}"
+      changed_when: true
+
+    - name: Put the new RKE2 in place
+      ansible.builtin.unarchive:
+        src: /tmp/rke2.linux-amd64.tar.gz
+        dest: /usr/local
+        remote_src: true
+
+    - name: Restart {{ rke2_service }}
+      ansible.builtin.systemd:
+        name: "{{ rke2_service }}"
+        state: restarted
+        daemon_reload: true
+        no_block: true
+
+    - name: Wait for this server's own API to run the new version
+      when: rke2_service == 'rke2-server'
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['get', '--raw', '/version'] }}"
+      register: api_version
+      changed_when: false
+      until: api_version.rc == 0 and (api_version.stdout | from_json).gitVersion == rke2_version
+      retries: 90
+      delay: 10
+
+    - name: Wait for this server's API and etcd to be ready
+      when: rke2_service == 'rke2-server'
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['get', '--raw', '/readyz'] }}"
+      register: api_ready
+      changed_when: false
+      until: api_ready.rc == 0 and api_ready.stdout == 'ok'
+      retries: 60
+      delay: 10
+
+    - name: Wait for the node to be Ready on the new version
+      delegate_to: "{{ groups['server_init'][0] }}"
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['get', 'node', node_name, '--output=json'] }}"
+      register: node_after
+      changed_when: false
+      until: >-
+        node_after.rc == 0
+        and (node_after.stdout | from_json).status.nodeInfo.kubeletVersion == rke2_version
+        and (node_after.stdout | from_json).status.conditions
+            | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | first == 'True'
+      retries: 90
+      delay: 10
+  always:
+    - name: Uncordon the node
+      delegate_to: "{{ groups['server_init'][0] }}"
+      ansible.builtin.command:
+        argv: "{{ kubectl + ['uncordon', node_name] }}"
+      register: uncordoned
+      changed_when: true
+      until: uncordoned.rc == 0
+      retries: 6
+      delay: 10

@@ -1,10 +1,36 @@
 ---
+- name: The installed RKE2 matches the pinned version
+  hosts: rke2_nodes
+  become: true
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../../config/rke2-version.yml"
+  tasks:
+    - name: Look for an installed RKE2
+      ansible.builtin.stat:
+        path: /usr/local/bin/rke2
+      register: rke2_binary
+
+    - name: Read the installed version
+      when: rke2_binary.stat.exists
+      ansible.builtin.command: /usr/local/bin/rke2 --version
+      register: rke2_installed
+      changed_when: false
+
+    - name: The bootstrap never changes the version of a running node
+      when: rke2_binary.stat.exists
+      ansible.builtin.assert:
+        that: rke2_installed.stdout.split()[2] == rke2_version
+        quiet: true
+        fail_msg: >-
+          {{ inventory_hostname }} runs {{ rke2_installed.stdout.split()[2] }} and the repository pins
+          {{ rke2_version }}. Run make upgrade first. Nothing was changed.
+
 - name: Node prerequisites (all nodes)
   hosts: rke2_nodes
   become: true
-  vars:
-    rke2_version: v1.36.4+rke2r1
-    rke2_sha256: 7bcbd3167d6947e1d79cdf722acdc740b28021fefb50dd5b974a1980776d4079
+  vars_files:
+    - "{{ playbook_dir }}/../../config/rke2-version.yml"
   tasks:
     - name: Install node packages
       ansible.builtin.apt:

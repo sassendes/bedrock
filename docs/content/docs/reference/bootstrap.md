@@ -12,7 +12,8 @@ description: "The files, variables and stages of the bootstrap and teardown play
 | `make deploy` | `ansible-playbook -i software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml` |
 | `make teardown` | `ansible-playbook -i software-defined-datacenter/lifecycle/kubernetes/config/hosts.ini software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-teardown.yml` |
 | `make redeploy` | Teardown, then deploy |
-| `make check` | Syntax check of the bootstrap playbook against the example inventory, and `make check-allowlist` |
+| `make upgrade` | Moves every node to the RKE2 version in `config/rke2-version.yml`, one at a time, see [upgrade a component]({{< relref "/docs/tasks/upgrade-component" >}}) |
+| `make check` | Syntax check of the bootstrap, upgrade and edge playbooks against the example inventories, and `make check-allowlist` |
 | `make check-allowlist` | Fails if the three registry allowlist patterns are not identical |
 | `make rotate-openbao-cert` | Issues OpenBao a new listener certificate and swaps it in without downtime, see [rotate OpenBao's certificate]({{< relref "/docs/tasks/rotate-openbao-cert" >}}) |
 | `make rotate-openbao-seal` | Puts a new static seal key beside the old one, restarts every OpenBao pod, proves the new key alone unseals one pod and then removes the old key |
@@ -44,7 +45,7 @@ The bootstrap reads the node counts from these groups and hardcodes none of them
 
 | Variable | Default | Effect |
 |---|---|---|
-| `rke2_version` | `v1.36.4+rke2r1` | RKE2 release to install |
+| `rke2_version` | `v1.36.4+rke2r1` | RKE2 release to install. Set with its checksum in `software-defined-datacenter/lifecycle/kubernetes/config/rke2-version.yml` |
 | `nats_enabled` | `false` | Deploy NATS JetStream |
 | `valkey_enabled` | `false` | Deploy Valkey with Sentinel |
 | `kafka_enabled` | `false` | Deploy Strimzi and Kafka |

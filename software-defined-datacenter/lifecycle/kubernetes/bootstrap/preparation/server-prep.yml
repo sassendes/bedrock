@@ -165,12 +165,6 @@
           export KUBECONFIG=/etc/rancher/rke2/rke2.yaml
           export CRI_CONFIG_FILE=/var/lib/rancher/rke2/agent/etc/crictl.yaml
 
-    - name: etcd config owned by root (CIS 1.1.8)
-      ansible.builtin.file:
-        path: /var/lib/rancher/rke2/server/db/etcd/config
-        owner: root
-        group: root
-
     - name: PKI certificates mode 600 (CIS 1.1.20)
       ansible.builtin.shell: chmod 600 /var/lib/rancher/rke2/server/tls/*.crt
       changed_when: false

@@ -63,4 +63,19 @@ The bootstrap task is the record of which version a tenant runs, so a fresh inst
 
 ## Upgrade RKE2
 
-The RKE2 version is the `rke2_version` variable in the bootstrap. Upgrade the nodes one at a time, servers first, and wait for each to report `Ready` before moving on, so etcd keeps its majority throughout. RKE2's own documentation describes the per-node steps.
+The version and its checksum live in `software-defined-datacenter/lifecycle/kubernetes/config/rke2-version.yml`.
+
+1. Set `rke2_version` to the new release and `rke2_sha256` to the checksum of `rke2.linux-amd64.tar.gz`, taken from `sha256sum-amd64.txt` on the release page.
+2. Run the upgrade:
+
+   ```sh
+   make upgrade
+   ```
+
+Before anything changes, the upgrade checks that every node is `Ready` and not cordoned, that the new version is not older and that it skips no minor version. It then downloads the release on every node and saves an etcd snapshot on the first server, in `/var/lib/rancher/rke2/server/db/snapshots`.
+
+The servers go first, one at a time, then the agents. Each node is cordoned, gets the new release, restarts RKE2 and is uncordoned. The next node starts only once this one is `Ready` on the new version and, on a server, once its own API server and etcd answer. Nodes are not drained, so running pods stay where they are. RKE2 also updates the components it packages, Cilium and CoreDNS among them, and those pods do restart.
+
+The upgrade stops at the first node that fails and leaves the rest on the old version. Fix that node and run `make upgrade` again: nodes already on the new version are skipped.
+
+`make deploy` refuses to run while any node has a different version installed than the one the repository pins.
