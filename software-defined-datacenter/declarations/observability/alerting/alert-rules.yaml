@@ -405,3 +405,11 @@ spec:
           annotations:
             summary: "etcd disk is slow on {{ $labels.instance }}"
             description: "99th percentile WAL fsync is {{ $value | humanizeDuration }}. etcd wants under 10ms; this causes leader elections."
+        - alert: PVCFullSoon
+          expr: predict_linear(kubelet_volume_stats_available_bytes[1h], 4 * 3600) < 0 and kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes > 0.5
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "PVC full within 4h: {{ $labels.namespace }}/{{ $labels.persistentvolumeclaim }}"
+            description: "At the speed of the last hour this volume runs out of space in less than 4 hours."
