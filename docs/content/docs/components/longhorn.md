@@ -37,7 +37,7 @@ The bootstrap also deletes the `longhorn-csi-secret-bind` ClusterRoleBinding. It
 | Setting | Value | Why |
 |---|---|---|
 | `node-down-pod-deletion-policy` | `delete-both-statefulset-and-deployment-pod` | Pods stuck on a dead node are deleted and rescheduled instead of holding their volume |
-| `storage-over-provisioning-percentage` | `300` | Longhorn books the full provisioned size times the replica count, not the space actually used |
+| `storage-over-provisioning-percentage` | `100` | Longhorn books the full provisioned size times the replica count, so volumes never promise more than the disk holds |
 | `upgrade-checker` | `false` | No calls to the internet |
 | `allow-collecting-longhorn-usage-metrics` | `false` | No usage data sent upstream |
 

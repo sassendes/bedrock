@@ -41,7 +41,7 @@ The same steps work for the PostgreSQL image, `imageName` in the database cluste
 
 ## Upgrade a bundled operator
 
-Kyverno, Longhorn, CloudNativePG, the Prometheus operator and Strimzi are installed from their release manifests by `software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml`. The bootstrap does more than apply them: it checks each download against a checksum, removes Longhorn's wildcard RBAC and its cluster-wide Secret read, moves the Prometheus operator out of `default`, and gives Kyverno's admission controller one replica per node, the top priority class and anti-affinity. Never apply a release URL directly, because that undoes all of it.
+Kyverno, Longhorn, CloudNativePG, the Prometheus operator and Strimzi are installed from their release manifests by `software-defined-datacenter/lifecycle/kubernetes/bootstrap/bedrock-bootstrap.yml`. The bootstrap does more than apply them: it checks each download against a checksum, removes Longhorn's wildcard RBAC and its cluster-wide Secret read, moves the Prometheus operator out of `default`, and gives Kyverno's admission controller three replicas, the top priority class and anti-affinity. Never apply a release URL directly, because that undoes all of it.
 
 1. Download the new manifest and compute its checksum:
 

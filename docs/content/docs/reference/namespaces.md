@@ -25,6 +25,7 @@ description: "Every namespace in a tenant, what it holds and its Pod Security le
 | `nats` | NATS JetStream, when enabled | restricted | Allowed |
 | `valkey` | Valkey and Sentinel, when enabled | restricted | Allowed |
 | `kafka` | Strimzi and Kafka, when enabled | restricted | Allowed |
+| `chaos` | brute-force, when enabled | privileged | None |
 | `kube-system` | RKE2 components, Cilium, CoreDNS | set by RKE2 | Allowed |
 
 Default service accounts in every namespace have `automountServiceAccountToken: false`.

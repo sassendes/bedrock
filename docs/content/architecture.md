@@ -23,7 +23,7 @@ layers:
     parts:
       - name: "OpenBao"
         does: "Five pods on raft hold every component's secrets. Each pod logs in as its own service account and reads only its own path."
-        why: "An audit trail and rotating credentials. Secrets reach pods as files in memory and never land in etcd."
+        why: "An audit trail and rotating credentials. Passwords reach pods as files in memory and never land in etcd."
         fails: "Running pods keep their secrets in memory and keep working. A new pod waits until OpenBao is back."
       - name: "Secrets Store CSI driver"
         does: "Mounts each pod's secrets as files in memory and refreshes them every two minutes."

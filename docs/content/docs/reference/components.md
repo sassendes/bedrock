@@ -29,7 +29,7 @@ All images are pinned by digest in the repository. Upstream bundles are checked 
 | Garage | v2.4.1 | `garage` |
 | CloudNativePG operator | 1.30.1 | `cnpg-system` |
 | PostgreSQL | 17.4 | `cluster-1`, `cluster-2`, `cluster-3` |
-| Failover controller | 0.4, built in this repository | `bedrock-failover` |
+| Failover controller | 0.8, built in this repository | `bedrock-failover` |
 
 ## Secrets
 
@@ -71,3 +71,9 @@ All images are pinned by digest in the repository. Upstream bundles are checked 
 | HAProxy (in front of Valkey) | 3.4.9 | `valkey` |
 | Strimzi | 1.2.0 | `kafka` |
 | Kafka | 4.3.1 | `kafka` |
+
+## Chaos (off by default)
+
+| Component | Version | Namespace |
+|---|---|---|
+| brute-force | 0.2, built in this repository | `chaos` |

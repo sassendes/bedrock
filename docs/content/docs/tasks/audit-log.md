@@ -5,7 +5,7 @@ weight: 9
 description: "Find who did what at the Kubernetes API, using the audit log in Loki."
 ---
 
-The API server writes an audit event for every request it handles, at metadata level, so request bodies and secret values are never logged. Alloy ships the log from each node to Loki.
+The API server writes an audit event for every request it handles, at metadata level, so request bodies and secret values are never logged. Alloy ships the log from each server to Loki.
 
 ## Open Loki in Grafana
 

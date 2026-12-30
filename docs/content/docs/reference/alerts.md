@@ -27,6 +27,7 @@ Most rules live in `software-defined-datacenter/declarations/observability/alert
 | `ContainerNearMemoryLimit` | warning | 5m | A container uses more than 90% of its memory limit |
 | `PVCAlmostFull` | warning | 10m | A volume is above 85% |
 | `PVCCritical` | critical | 5m | A volume is above 92% |
+| `PVCFullSoon` | critical | 15m | A volume more than half full runs out of space within 4 hours at the speed of the last hour |
 | `PodFailed` | warning | 5m | A pod is in phase Failed |
 | `JobFailed` | warning | 5m | A Job has failed pods |
 | `DaemonSetIncomplete` | warning | 10m | A DaemonSet has nodes without a ready pod |

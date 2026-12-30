@@ -16,7 +16,7 @@ Every upstream bundle (Longhorn, Kyverno, CloudNativePG, prometheus-operator, St
 ## Admission
 
 - **Pod Security Admission** enforces the `restricted` level on almost every namespace. Kubernetes itself refuses root, privileged and host-path pods there, without depending on Kyverno.
-- **Kyverno** requires pinned tags, CPU and memory limits and allowed publishers on application pods, and fills in non-root defaults.
+- **Kyverno** requires pinned tags and CPU and memory limits in `observability` and `node-agents`, requires allowed publishers there and in the data and database namespaces, and fills in non-root defaults in `observability`.
 - **A ValidatingAdmissionPolicy** runs inside the API server and keeps the high priority classes for storage, databases and system components. It works even when Kyverno is down.
 
 ## Network

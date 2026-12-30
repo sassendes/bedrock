@@ -63,7 +63,7 @@ The bootstrap reads the node counts from these groups and hardcodes none of them
 | 3 | The first server, then the others one at a time |
 | 4 | `kubectl`, `crictl` and `ctr` links and the login profile on every node |
 | 5 | Namespaces, priority classes and the ValidatingAdmissionPolicy |
-| 6 | Kyverno, scaled to one admission replica per node, then its policies |
+| 6 | Kyverno, scaled to three admission replicas on three nodes, then its policies |
 | 7 | Longhorn, with its RBAC rewritten without wildcards |
 | 8 | CloudNativePG operator and prometheus-operator |
 | 9 | Longhorn encryption key and storage classes, then OpenBao: five pods on raft, with a static seal key made once, initialized with 5 recovery shares and a threshold of 3, each pod unsealing itself. Then the Secrets Store CSI driver and the OpenBao CSI provider, the bedrock passwords made once on the controller, and OpenBao's kubernetes auth, the `apps` key value engine and one role per component. Then Garage and the bucket job, which read their secrets from OpenBao |

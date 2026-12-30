@@ -329,7 +329,7 @@ All four parts serve `/metrics` and `/healthz` on port 9090. `/healthz` returns 
 
 ## Model checking
 
-Each rule was written as a TLA+ model and checked with TLC before it was coded. The models are in `software-defined-datacenter/failover/failover-basic/model/`. Every rule has a variant with the rule removed that TLC must break, and canaries that prove the good paths are reached.
+Each rule is written as a TLA+ model and checked with TLC. The models are in `software-defined-datacenter/failover/failover-basic/model/`. Every rule has a variant with the rule removed that TLC must break, and canaries that prove the good paths are reached.
 
 | Model | Checks |
 |---|---|
@@ -343,7 +343,7 @@ Each rule was written as a TLA+ model and checked with TLC before it was coded. 
 | `Candidate` | Only a ready live replica with no apply delay is promoted, and only what the verifier checked. Fence, promote and flip are bound to the approval. A candidate is never promoted while its replay could still move |
 | `HalfFence` | The run is saved as fencing before the fence starts, so a half done fence is never orphaned |
 | `Signer` | A signature counts for the cluster it names, never a sibling sharing the system identifier |
-| `Decider` | The claim steps, and a force deleted pod on a node that comes back never leaves two primaries. That holds when the fence saw every node. The `DeciderDark` variants cover a promotion over a dark node, where a second primary can run until the node returns and is stopped then. They were added after the code and have not been run with TLC yet |
+| `Decider` | The claim steps, and a force deleted pod on a node that comes back never leaves two primaries. That holds when the fence saw every node. The `DeciderDark` variants cover a promotion over a dark node, where a second primary can run until the node returns and is stopped then |
 | `Exchange`, `Fallback` | The observer exchange, and how observers hand over when quorum is lost |
 
 ## What it does not do

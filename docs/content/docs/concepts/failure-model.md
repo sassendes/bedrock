@@ -19,7 +19,7 @@ etcd, Loki and Garage all depend on a majority agreeing. With N members, a major
 | The cluster-1 primary instance lost | CloudNativePG promotes a standby instance inside cluster-1. Synchronous replication means no acknowledged write is lost. | No |
 | cluster-1 lost entirely | The failover controller proves it dead, fences it, promotes cluster-2 and points `postgres-rw` at it. | No |
 | A bad `DROP`, `DELETE` or `UPDATE` | An alert fires. cluster-3 is five minutes behind, so its replay can be paused before the change reaches it. | Yes |
-| Kyverno down | Application pods cannot be admitted, because those policies fail closed. Databases, storage and the operators keep working, because policies on their namespaces fail open or do not apply. | No, but it pages |
+| Kyverno down | New pods in `observability` and `node-agents` cannot be admitted, because the policies on them fail closed. Pods that already run are not touched. Databases, storage and the operators keep working, because policies on their namespaces fail open or do not apply. | No, but it pages |
 | One Garage pod lost | Two full copies keep serving S3. | No |
 | A majority of nodes lost | etcd loses its majority and the cluster stops accepting changes. | Yes |
 
@@ -27,14 +27,14 @@ etcd, Loki and Garage all depend on a majority agreeing. With N members, a major
 
 An admission policy has to decide what happens when its engine is unreachable. bedrock decides per namespace:
 
-- **Application namespaces fail closed.** If Kyverno is down, an application cannot deploy. That is the policy doing its job.
+- **Monitoring namespaces fail closed.** If Kyverno is down, no new pod starts in `observability` or `node-agents`. That is the policy doing its job.
 - **Storage and database namespaces fail open, or are not covered at all.** If Kyverno is down, CloudNativePG must still be able to recreate a database pod and Longhorn must still be able to replace an instance manager. A policy engine should never be the reason a cluster cannot heal.
 
 The priority class rule is enforced twice for the same reason: once by Kyverno, which fails open, and once by a ValidatingAdmissionPolicy inside the API server, which needs no external service at all.
 
 ## Kept alive on purpose
 
-Because admission sits in front of every pod ever created, Kyverno's admission controller runs one replica per server node, with a disruption budget that allows only one down at a time, and the highest priority class. Falco runs at the data priority class so it is never the first thing evicted from a full node.
+Because admission sits in front of every pod ever created, Kyverno's admission controller runs three replicas on three nodes, with a disruption budget that allows only one down at a time, and the highest priority class. Falco runs at the data priority class so it is never the first thing evicted from a full node.
 
 ## The failover controller
 

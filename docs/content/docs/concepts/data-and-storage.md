@@ -13,7 +13,7 @@ Longhorn turns the disks of the tenant's nodes into replicated block volumes. Mo
 
 ## Object storage: Garage
 
-Garage provides S3 inside the tenant. It runs one pod per node and copies every object to several of them, so losing a node leaves full copies serving requests.
+Garage provides S3 inside the tenant. It runs three pods on three different nodes and every pod holds a copy of every object, so losing a node leaves full copies serving requests.
 
 Each Garage pod stores its data on a Longhorn volume with a single replica that stays on the same node. Garage already keeps its own copies, so Longhorn copying each of them again would waste disk for nothing.
 

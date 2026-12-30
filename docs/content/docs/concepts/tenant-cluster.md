@@ -13,7 +13,7 @@ A tenant cluster is a set of nodes running a fixed stack. Each layer builds on t
 
 The nodes are plain Linux machines and bedrock needs 5 virtual machines minimum, one for each OpenBao pod. bedrock does not assume a hypervisor or a cloud. It needs SSH access with keys and passwordless sudo, nothing more.
 
-Kubernetes is RKE2 with its CIS profile turned on, secrets encrypted at rest and an audit policy that records who did what at the API. Every node is a server, so etcd keeps a majority as long as most of the nodes are up.
+Kubernetes is RKE2 with its CIS profile turned on, secrets encrypted at rest and an audit policy that records who did what at the API. An odd number of servers run the API and etcd, and agents run workloads only. etcd keeps a majority as long as most of the servers are up.
 
 ## Network
 

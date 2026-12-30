@@ -20,7 +20,7 @@ bedrock's two classes are defined in `software-defined-datacenter/declarations/s
 | Expansion | Allowed | Allowed | Allowed |
 | Reclaim policy | Delete | Delete | Delete |
 
-`longhorn-local` binds only when the pod is scheduled, so the volume is created on the node the pod lands on, and `strict-local` keeps its one replica on that node. Garage and OpenBao run one pod per node, so each pod owns the disk beside it.
+`longhorn-local` binds only when the pod is scheduled, so the volume is created on the node the pod lands on, and `strict-local` keeps its one replica on that node. Garage and OpenBao never run two pods on one node, so each pod owns the disk beside it.
 
 ## Who uses which
 
@@ -30,7 +30,7 @@ bedrock's two classes are defined in `software-defined-datacenter/declarations/s
 | `longhorn-local` | Garage, OpenBao |
 | `longhorn` | Nothing in bedrock |
 
-Garage replicates every object across its own nodes and OpenBao replicates its data over raft, so their volumes need no Longhorn replication. Everything else relies on Longhorn for its copies.
+Garage replicates every object across its own pods and OpenBao replicates its data over raft, so their volumes need no Longhorn replication. Everything else relies on Longhorn for its copies.
 
 ## Encryption key
 
@@ -54,6 +54,6 @@ The classes have no provisioner secret parameters on purpose. Encryption happens
 | Setting | Value | Why |
 |---|---|---|
 | `node-down-pod-deletion-policy` | `delete-both-statefulset-and-deployment-pod` | Pods on a dead node are deleted so they can start elsewhere with their volume |
-| `storage-over-provisioning-percentage` | `300` | Volumes can promise more than the disk holds, since most are not full |
+| `storage-over-provisioning-percentage` | `100` | Volumes never promise more than the disk holds |
 | `upgrade-checker` | `false` | No calls out to check for new versions |
 | `allow-collecting-longhorn-usage-metrics` | `false` | No usage data sent out |

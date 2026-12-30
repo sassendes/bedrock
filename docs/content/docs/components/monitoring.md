@@ -25,7 +25,7 @@ Its ClusterRole can read nodes, services, endpoints, endpoint slices and pods, a
 
 ## Alertmanager
 
-v0.33.1, also run by the operator. Only Prometheus, Loki's ruler and the blackbox exporter can reach it, so no other pod can create a silence. It runs as a single replica.
+v0.33.1, also run by the operator. Only Prometheus, Loki's ruler and the blackbox exporter can reach it, so no other pod can create a silence. It runs as two replicas and its disruption budget keeps one.
 
 ## Loki
 
@@ -51,7 +51,7 @@ A DaemonSet in `node-agents`. It collects:
 - the Kubernetes audit log, labelled `job="kube-audit"`, `node` and `verb`
 - OpenTelemetry traces, forwarded to Tempo
 
-The audit log is read from this file on every node:
+The audit log is read from this file on every server:
 
 ```
 /var/lib/rancher/rke2/server/logs/audit.log

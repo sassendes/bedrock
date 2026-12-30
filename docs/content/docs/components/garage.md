@@ -11,8 +11,8 @@ Garage v2.4.1 is a single binary that provides an S3 API.
 
 | Property | Value |
 |---|---|
-| Pods | 3, a StatefulSet with required anti-affinity, one per node |
-| Replication factor | Equal to the node count, so every object is on every node |
+| Pods | 3, a StatefulSet with required anti-affinity, never two on one node |
+| Replication factor | 3, so every pod holds every object |
 | Consistency mode | `consistent` |
 | Metadata engine | LMDB |
 | Volume | 40 GiB per pod on `longhorn-local`, encrypted |

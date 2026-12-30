@@ -11,14 +11,15 @@ Cilium ships with RKE2 and is configured through a `HelmChartConfig` that the bo
 
 | Setting | Value | Why |
 |---|---|---|
+| `cluster.name` / `cluster.id` | `infra` / `1` | The cluster's identity in Cilium. It is set on a fresh bootstrap |
 | `kubeProxyReplacement` | `true` | One component handles all service traffic, so packet identities stay correct |
-| `k8sServiceHost` / `k8sServicePort` | `localhost` / `6443` | Without kube-proxy, Cilium needs a fixed API address at startup. Every node is a server, so the local API server is always there. |
+| `k8sServiceHost` / `k8sServicePort` | `localhost` / `6443` | Without kube-proxy, Cilium needs a fixed API address at startup. RKE2 answers there on every node. |
 | `encryption.type` | `wireguard` | Pod traffic between nodes is encrypted |
 | `hubble.enabled`, `relay`, `ui` | `true` | Flow logs, a cluster-wide relay and the web interface |
 
 RKE2 itself runs with `disable-kube-proxy: true` and `cni: cilium`.
 
-The `localhost` API address works because every node runs the API server. A cluster with worker-only nodes would need a different address there.
+The `localhost` API address works on every node. On a server it is the API server itself. On an agent it is RKE2's own load balancer, which passes the connection to a server.
 
 ## Network policy
 
