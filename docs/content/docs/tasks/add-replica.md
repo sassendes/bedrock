@@ -29,6 +29,7 @@ Names are never reused: a name whose namespace or Garage bucket already exists i
 |---|---|
 | `instances` | 3 |
 | `storage` | 10Gi |
+| `wal_storage` | 10Gi |
 | `image` | the PostgreSQL image pinned in `database/cluster-1.yaml` |
 
 Pass them with `-e`, for example `ansible-playbook software-defined-datacenter/lifecycle/kubernetes/database/add-live-replica.yml -e replica=cluster-4 -e storage=20Gi`.

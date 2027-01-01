@@ -9,6 +9,7 @@
     tpl: "{{ declarations }}/database/replica"
     instances: 3
     storage: 10Gi
+    wal_storage: 10Gi
   environment:
     KUBECONFIG: "{{ kubeconfig }}"
   tasks:

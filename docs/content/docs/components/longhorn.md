@@ -9,7 +9,7 @@ Longhorn v1.13.0 provides block volumes from the local disks of the tenant's nod
 
 ## Node requirements
 
-The bootstrap installs `open-iscsi`, `nfs-common`, `lvm2` and `cryptsetup` on every node, starts `iscsid` and loads the `dm_crypt` kernel module now and at every boot. `cryptsetup` and `dm_crypt` are needed for encrypted volumes.
+The bootstrap installs `open-iscsi`, `nfs-common`, `lvm2` and `cryptsetup` on every node, starts `iscsid` and loads the `dm_crypt` kernel module now and at every boot. `cryptsetup` and `dm_crypt` are needed for encrypted volumes. It turns `multipathd` off where the OS ships it, since multipathd can claim a Longhorn volume and block its mount.
 
 ## Storage classes
 

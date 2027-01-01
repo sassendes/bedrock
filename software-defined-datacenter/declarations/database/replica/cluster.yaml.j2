@@ -27,6 +27,9 @@ spec:
   storage:
     size: {{ storage }}
     storageClass: longhorn-encrypted
+  walStorage:
+    size: {{ wal_storage }}
+    storageClass: longhorn-encrypted
   enableSuperuserAccess: false
   certificates:
     serverCASecret: {{ replica }}-pki-ca

@@ -21,7 +21,7 @@ cd software-defined-datacenter/failover/failover-basic && make vet test
 
 ## Releases
 
-Set `VERSION` in the component's Makefile and tag `<component>/v<VERSION>`. CI builds the image. Pin the new digest in the manifests and add the release to `CHANGELOG.md`.
+Set `VERSION` in the component's Makefile and tag `<component>/v<VERSION>`. CI builds the image. Pin the new digest in the manifests.
 
 ## Commits
 

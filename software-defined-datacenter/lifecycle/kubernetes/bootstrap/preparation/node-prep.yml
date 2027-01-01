@@ -60,6 +60,19 @@
         enabled: true
         state: started
 
+    - name: Look for multipathd
+      ansible.builtin.command: systemctl list-unit-files --no-legend multipathd.socket multipathd.service
+      register: multipath_units
+      changed_when: false
+      failed_when: false
+
+    - name: Turn multipathd off so it never claims a Longhorn volume
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        enabled: false
+        state: stopped
+      loop: "{{ ['multipathd.socket', 'multipathd.service'] | select('in', multipath_units.stdout) | list }}"
+
     - name: Create etcd system user (required by the CIS profile)
       ansible.builtin.user:
         name: etcd

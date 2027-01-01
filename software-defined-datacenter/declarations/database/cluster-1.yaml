@@ -25,6 +25,9 @@ spec:
   storage:
     size: 10Gi
     storageClass: longhorn-encrypted
+  walStorage:
+    size: 10Gi
+    storageClass: longhorn-encrypted
   enableSuperuserAccess: false
   certificates:
     serverCASecret: cluster-1-pki-ca

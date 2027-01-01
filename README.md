@@ -133,7 +133,6 @@ software-defined-datacenter/            the datacenter bedrock deploys
 docs/                                   the documentation site
 reports/                                the CIS benchmark report
 go.work                                 ties every Go module in the repo together
-CHANGELOG.md                            every release of every component
 Makefile                                deploy, teardown, add-replica, rotate-proof-key
 ```
 

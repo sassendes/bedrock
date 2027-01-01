@@ -45,7 +45,7 @@ The bootstrap reads the node counts from these groups and hardcodes none of them
 
 | Variable | Default | Effect |
 |---|---|---|
-| `rke2_version` | `v1.36.4+rke2r1` | RKE2 release to install. Set with its checksum in `software-defined-datacenter/lifecycle/kubernetes/config/rke2-version.yml` |
+| `rke2_version` | `v1.36.8+rke2r1` | RKE2 release to install. Set with its checksum in `software-defined-datacenter/lifecycle/kubernetes/config/rke2-version.yml` |
 | `nats_enabled` | `false` | Deploy NATS JetStream |
 | `valkey_enabled` | `false` | Deploy Valkey with Sentinel |
 | `kafka_enabled` | `false` | Deploy Strimzi and Kafka |
@@ -58,7 +58,7 @@ The bootstrap reads the node counts from these groups and hardcodes none of them
 
 | Stage | What runs |
 |---|---|
-| 1 | Node packages (open-iscsi, nfs-common, cryptsetup, lvm2), the etcd user, CIS kernel settings, the `dm_crypt` module |
+| 1 | Node packages (open-iscsi, nfs-common, cryptsetup, lvm2), the etcd user, CIS kernel settings, the `dm_crypt` module, `multipathd` turned off |
 | 2 | Audit policy, RKE2 configuration, Cilium configuration, RKE2 install from a checksummed release |
 | 3 | The first server, then the others one at a time |
 | 4 | `kubectl`, `crictl` and `ctr` links and the login profile on every node |

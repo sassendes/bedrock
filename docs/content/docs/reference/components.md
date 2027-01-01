@@ -11,7 +11,7 @@ All images are pinned by digest in the repository. Upstream bundles are checked 
 
 | Component | Version | Namespace |
 |---|---|---|
-| RKE2 | v1.36.4+rke2r1 | host |
+| RKE2 | v1.36.8+rke2r1 | host |
 | Cilium (bundled with RKE2) | RKE2 default | `kube-system` |
 | Hubble relay and UI | Cilium default | `kube-system` |
 
